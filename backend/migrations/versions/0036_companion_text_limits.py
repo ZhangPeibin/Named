@@ -1,7 +1,7 @@
 """widen companion text columns
 
-Revision ID: 0032_companion_text_limits
-Revises: 0031_companion_profiles
+Revision ID: 0036_companion_text_limits
+Revises: 0035_drop_companion_presence
 Create Date: 2026-11-27 00:00:00.000000
 """
 
@@ -10,8 +10,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0032_companion_text_limits"
-down_revision: str | Sequence[str] | None = "0031_companion_profiles"
+revision: str = "0036_companion_text_limits"
+down_revision: str | Sequence[str] | None = "0035_drop_companion_presence"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
