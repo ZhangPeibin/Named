@@ -366,6 +366,7 @@ class _LongTalkApi extends MockTalkApi {
             id: 'long-message-$index',
             role: index.isEven ? 'user' : 'assistant',
             text: 'Message $index',
+            nativeText: index == 1 ? '这是第一条助手消息的翻译。' : null,
             corrections: const [],
             annotations: const [],
           ),
@@ -494,5 +495,41 @@ void grammarTest() {
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('talk.annotationSheet')), findsNothing);
+  });
+
+  testWidgets('toggling native translation keeps the scroll position', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await pumpWithTranslations(
+      tester,
+      child: ProviderScope(
+        overrides: [
+          talkRepositoryProvider.overrideWithValue(
+            TalkRepository(_LongTalkApi()),
+          ),
+        ],
+        child: const TalkPage(conversationId: 'scroll', title: 'tree'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final list = tester.widget<ListView>(find.byKey(const Key('talk.list')));
+    final controller = list.controller!;
+    expect(controller.position.maxScrollExtent, greaterThan(0));
+
+    controller.jumpTo(0);
+    await tester.pump();
+
+    await tester.tap(
+      find.byKey(const Key('talk.native.toggle.long-message-1')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.offset, 0);
   });
 }

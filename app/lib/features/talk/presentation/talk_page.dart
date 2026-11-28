@@ -613,9 +613,6 @@ class _TalkPageState extends ConsumerState<TalkPage> {
                               _visibleNativeMessageIds.remove(message.id);
                             }
                           });
-                          if (show) {
-                            _scrollToBottom();
-                          }
                         },
                         onUseSuggestion: _useSuggestion,
                         onAnnotationTap: _showAnnotation,
