@@ -69,11 +69,11 @@ class _CompanionSetupSheetState extends ConsumerState<CompanionSetupSheet> {
       setState(() => _error = t.nameRequired);
       return;
     }
-    if (name.length > 16) {
+    if (name.characters.length > 16) {
       setState(() => _error = t.nameTooLong);
       return;
     }
-    if (hobby.length > 24) {
+    if (hobby.characters.length > 24) {
       setState(() => _error = t.hobbyTooLong);
       return;
     }

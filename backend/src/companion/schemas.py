@@ -17,9 +17,9 @@ class CompanionOut(BaseModel):
 
 
 class CompanionUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=64)
+    name: str | None = Field(default=None, min_length=1, max_length=256)
     gender: CompanionGender | None = None
-    hobby: str | None = Field(default=None, max_length=255)
+    hobby: str | None = Field(default=None, max_length=512)
     setup_dismissed: bool | None = None
 
 

@@ -1,6 +1,8 @@
 import re
 import unicodedata
 
+import regex
+
 RESERVED_NAMES = frozenset(
     {
         "admin",
@@ -45,10 +47,34 @@ _BLOCKED_CJK = (
 )
 
 _WORD_SPLIT = re.compile(r"[^a-z0-9]+")
+_GRAPHEMES = regex.compile(r"\X")
+_FORMAT_KEEP = frozenset({"\u200c", "\u200d"})
+
+
+def clean_text(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", value)
+    cleaned: list[str] = []
+    for char in normalized:
+        category = unicodedata.category(char)
+        if char in "\r\n\t" or category == "Cc":
+            cleaned.append(" ")
+        elif category == "Cf" and char not in _FORMAT_KEEP:
+            continue
+        elif char in {'"', "`"}:
+            cleaned.append(" ")
+        elif char == "'":
+            cleaned.append("\u2019")
+        else:
+            cleaned.append(char)
+    return " ".join("".join(cleaned).split())
+
+
+def grapheme_length(value: str) -> int:
+    return len(_GRAPHEMES.findall(value))
 
 
 def _normalize(value: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+    return clean_text(value).casefold()
 
 
 def _tokens(value: str) -> set[str]:

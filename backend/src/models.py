@@ -59,10 +59,10 @@ class CompanionProfile(Base):
     account_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
     )
-    name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     named_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     gender: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    hobby: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    hobby: Mapped[str | None] = mapped_column(String(512), nullable=True)
     avatar_key: Mapped[str] = mapped_column(String(64), default="companion_chill", nullable=False)
     voice_key: Mapped[str] = mapped_column(String(64), default="companion_default", nullable=False)
     setup_dismissed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

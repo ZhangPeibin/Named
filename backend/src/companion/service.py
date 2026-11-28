@@ -4,7 +4,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clock import utcnow
-from companion.moderation import hobby_is_allowed, name_is_allowed
+from companion.moderation import (
+    clean_text,
+    grapheme_length,
+    hobby_is_allowed,
+    name_is_allowed,
+)
 from companion.schemas import CompanionOut, CompanionUpdate
 from errors import ApiError
 from models import CompanionProfile
@@ -36,18 +41,14 @@ MAX_NAME_LENGTH = 16
 MAX_HOBBY_LENGTH = 24
 
 
-def _clean(value: str) -> str:
-    return " ".join(value.split())
-
-
 def _validate_name(value: str) -> str:
-    name = _clean(value)
+    name = clean_text(value)
     if not name:
         raise ApiError(
             "A companion name is required.",
             code="companion_name_required",
         )
-    if len(name) > MAX_NAME_LENGTH:
+    if grapheme_length(name) > MAX_NAME_LENGTH:
         raise ApiError(
             "That companion name is too long.",
             code="companion_name_too_long",
@@ -63,10 +64,10 @@ def _validate_name(value: str) -> str:
 def _validate_hobby(value: str | None) -> str | None:
     if value is None:
         return None
-    hobby = _clean(value)
+    hobby = clean_text(value)
     if not hobby:
         return None
-    if len(hobby) > MAX_HOBBY_LENGTH:
+    if grapheme_length(hobby) > MAX_HOBBY_LENGTH:
         raise ApiError(
             "That companion hobby is too long.",
             code="companion_hobby_too_long",

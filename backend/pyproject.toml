@@ -13,6 +13,7 @@ dependencies = [
     "pydantic-ai-slim[openai]>=2.0,<3",
     "pydantic-settings>=2.7,<3",
     "python-multipart>=0.0.33",
+    "regex>=2026.9.29,<2027",
     "sqlalchemy[asyncio]>=2.0.36,<3",
     "uvicorn[standard]>=0.34,<1",
 ]
