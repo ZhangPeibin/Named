@@ -102,6 +102,33 @@ void main() {
     expect(find.text('那听起来像一个真实的小瞬间。你最先注意到了什么？'), findsOneWidget);
   });
 
+  testWidgets('keyboard submit dismisses the Talk keyboard', (tester) async {
+    await pumpWithTranslations(
+      tester,
+      child: ProviderScope(
+        overrides: [
+          talkRepositoryProvider.overrideWithValue(
+            TalkRepository(MockTalkApi()),
+          ),
+        ],
+        child: const TalkPage(conversationId: 'keyboard', title: 'tree'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('talk.input')),
+      'I saw a tree.',
+    );
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pump();
+
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
+
   testWidgets('shows an English hint under a Chinese user message', (
     tester,
   ) async {
