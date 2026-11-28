@@ -32,6 +32,6 @@ window.NamedMedia = (() => {
     const [src, alt] = images[type] || images.tree;
     return `<img class="scene-photo photo-${type}" src="${src}" alt="${alt}" width="1200" height="800">`;
   }
-  const avatar = () => '<img class="companion-photo" src="assets/companion.jpg" alt="Milo 虚拟伙伴的示例人物形象" width="900" height="1350">';
+  const avatar = () => '<img class="companion-photo" src="assets/companion.jpg" alt="同伴的示例形象" width="900" height="1350">';
   return { icon, brandMark, scene, avatar };
 })();

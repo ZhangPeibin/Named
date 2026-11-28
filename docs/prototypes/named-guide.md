@@ -1,3 +1,5 @@
+> **2026-11-27 修订：** 原型早于 user-named companion。文中旧的 Milo 名称和真人头像仅作历史演示；正式产品使用用户命名的小黑猫伙伴。
+
 # Named · 最新手机 UI
 
 **Warm Editorial Minimalism · 真实照片 · 明暗主题。**

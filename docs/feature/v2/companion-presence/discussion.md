@@ -7,6 +7,8 @@
 **Related:** PRD §5.10、§5.11；ADR 0004；ADR 0005；ADR 0006；`docs/feature/v2/learner-model/discussion.md`；`README.md`；`backend/src/talk/agent.py`；`app/lib/features/timeline/presentation/timeline_page.dart`；`app/lib/features/talk/presentation/talk_page.dart`；`app/lib/features/question/presentation/question_page.dart`
 
 > **2026-11-25 修订：** 方向从"给固定角色 Milo 增加存在感"改为"用户命名自己的伙伴"。Milo 从产品中移除；伙伴是用户原创的小黑猫 IP，默认没有名字。下文保留旧决定并标注 superseded。
+
+> **2026-11-27 修订：** Timeline Presence 的常驻 row 已由"每天第一次打开 Timeline 时在屏幕中间弹出的 greeting dialog"取代。同一天只出现一次；文案由客户端基于进度和回访生成。下文 Presence 章节保留为历史决定，现行实现见 `app/lib/features/timeline/presentation/timeline_page.dart` 和 `companion_greeting_dialog.dart`。
 >
 > 这份文档是 PRD 之前的讨论记录，不是 spec。状态已改为 `ready-for-prd`，实现 tickets 已发布。
 
@@ -185,6 +187,8 @@ Milo 目前是一个 UI 名字，不是一个被用户感知到的存在。
 - 不提供用户自己的 display name；用户的名字只从对话里学。
 
 ## Timeline Presence
+
+> **Superseded 2026-11-27：** 常驻 row、presence agent、15 分钟 TTL 不再实现；改为每日一次居中 greeting dialog。
 
 ### 形态
 
@@ -597,3 +601,5 @@ Pip, Nori, Kiki, Lulu, Pepper, Button
 - **2026-11-25**：确认 Presence 句库（每时段 3 条 + 事件）、爱好用通用句、偶尔用用户名字、超过 3 天说"你回来了"。
 - **2026-11-25**：确认 Ask/Help/Me 文案；随机名字 20 个；审核错误文案。
 - **2026-11-25**：发布实现 tickets #87–#94（T0–T7），讨论状态改为 `ready-for-prd`。
+
+- **2026-11-27**：Presence 改为每日一次居中 greeting dialog；同一天只出现一次，文案基于进度和回访生成。
