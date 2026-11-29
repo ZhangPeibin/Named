@@ -59,6 +59,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
   bool _isTranscribing = false;
   bool _isLoadingEarlier = false;
   bool _didInitialScroll = false;
+  bool _stickToBottom = true;
   int _scrollRequest = 0;
   late final ComposerHintSelector _hintSelector;
   Timer? _hintTimer;
@@ -243,6 +244,10 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
 
   void _handleTimelineScroll() {
     _updateTrailVisibility();
+    if (_scrollController.hasClients) {
+      final position = _scrollController.position;
+      _stickToBottom = position.pixels >= position.maxScrollExtent - 8;
+    }
     if (!_didInitialScroll ||
         _isLoadingEarlier ||
         !_scrollController.hasClients ||
@@ -377,6 +382,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
     if (text.isEmpty || _isSubmitting) {
       return;
     }
+    _stickToBottom = true;
     FocusScope.of(context).unfocus();
     setState(() {
       _error = null;
@@ -410,7 +416,6 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
       final naming = ref
           .read(timelineControllerProvider.notifier)
           .createNamed(text);
-      unawaited(_scrollToBottomSmooth());
       await naming;
       if (!mounted) {
         return;
@@ -947,20 +952,37 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
         ),
       );
     }
-    return ListView.separated(
-      key: const Key('timeline.list'),
-      controller: _scrollController,
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.s16,
-        AppSpacing.s12,
-        AppSpacing.s16,
-        AppSpacing.s24,
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) {
+        if (!_stickToBottom) {
+          return false;
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_scrollController.hasClients) {
+            return;
+          }
+          final position = _scrollController.position;
+          if (position.pixels < position.maxScrollExtent) {
+            position.jumpTo(position.maxScrollExtent);
+          }
+        });
+        return false;
+      },
+      child: ListView.separated(
+        key: const Key('timeline.list'),
+        controller: _scrollController,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.s16,
+          AppSpacing.s12,
+          AppSpacing.s16,
+          AppSpacing.s24,
+        ),
+        itemCount: widgets.length,
+        separatorBuilder: (context, index) =>
+            const SizedBox(height: AppSpacing.s12),
+        itemBuilder: (context, index) => widgets[index],
       ),
-      itemCount: widgets.length,
-      separatorBuilder: (context, index) =>
-          const SizedBox(height: AppSpacing.s12),
-      itemBuilder: (context, index) => widgets[index],
     );
   }
 
