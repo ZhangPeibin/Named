@@ -412,6 +412,7 @@
     "useTurnsLeft": "还需要 {count} 轮",
     "useTurnsDone": "两轮完成，准备好就点“完成”。",
     "useError": "发送失败，请重试。",
+    "translationLabel": "翻译",
     "recastLabel": "更自然的说法",
     "completeTitle": "练习完成",
     "completeCount": "这个词你已经练习了 {count} 次。",

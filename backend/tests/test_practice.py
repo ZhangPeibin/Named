@@ -41,6 +41,7 @@ class FakePracticeAgent:
             reply=f"How often do you see a {word}?",
             recast="I saw a tree yesterday.",
             native_reply="你多久看到一次树？",
+            native_recast="我昨天看到了一棵树。",
         )
 
 
@@ -177,6 +178,8 @@ async def test_reply_returns_recast_and_passes_word_context(practice_env) -> Non
     body = response.json()
     assert body["reply"] == "How often do you see a tree?"
     assert body["recast"] == "I saw a tree yesterday."
+    assert body["native_reply"] == "你多久看到一次树？"
+    assert body["native_recast"] == "我昨天看到了一棵树。"
     assert practice_agent.calls[0]["word"] == "tree"
     assert practice_agent.calls[0]["context"] == "I saw a tree today."
     assert practice_agent.calls[0]["history"] == [{"role": "learner", "text": "Hello"}]

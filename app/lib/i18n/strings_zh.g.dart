@@ -592,6 +592,7 @@ class _Translations$practice$zh implements Translations$practice$en {
 	@override String get useTurnsLeft => '还需要 {count} 轮';
 	@override String get useTurnsDone => '两轮完成，准备好就点“完成”。';
 	@override String get useError => '发送失败，请重试。';
+	@override String get translationLabel => '翻译';
 	@override String get recastLabel => '更自然的说法';
 	@override String get completeTitle => '练习完成';
 	@override String get completeCount => '这个词你已经练习了 {count} 次。';
@@ -1277,6 +1278,7 @@ extension on TranslationsZh {
 			'practice.useTurnsLeft' => '还需要 {count} 轮',
 			'practice.useTurnsDone' => '两轮完成，准备好就点“完成”。',
 			'practice.useError' => '发送失败，请重试。',
+			'practice.translationLabel' => '翻译',
 			'practice.recastLabel' => '更自然的说法',
 			'practice.completeTitle' => '练习完成',
 			'practice.completeCount' => '这个词你已经练习了 {count} 次。',
@@ -1413,9 +1415,9 @@ extension on TranslationsZh {
 			'challenge.practiceSentenceHint' => '听整句，再说一遍。',
 			'challenge.practiceDictation' => '听句子，再打出来。',
 			'challenge.practiceCloze' => '填空',
-			'challenge.practiceTranslate' => '译成英文',
 			_ => null,
 		} ?? switch (path) {
+			'challenge.practiceTranslate' => '译成英文',
 			'challenge.practiceFreePrompt' => '用「{word}」自己写一句话。',
 			'challenge.practiceModel' => '参考：{answer}',
 			'challenge.content' => '本轮发现',

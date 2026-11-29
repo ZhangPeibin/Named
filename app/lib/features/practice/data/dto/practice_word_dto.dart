@@ -75,6 +75,7 @@ class PracticeReplyDto {
     required this.reply,
     required this.recast,
     required this.nativeReply,
+    required this.nativeRecast,
   });
 
   factory PracticeReplyDto.fromJson(Map<String, dynamic> json) {
@@ -82,14 +83,21 @@ class PracticeReplyDto {
       reply: json['reply'] as String? ?? '',
       recast: json['recast'] as String?,
       nativeReply: json['native_reply'] as String?,
+      nativeRecast: json['native_recast'] as String?,
     );
   }
 
   final String reply;
   final String? recast;
   final String? nativeReply;
+  final String? nativeRecast;
 
   PracticeReply toDomain() {
-    return PracticeReply(reply: reply, recast: recast);
+    return PracticeReply(
+      reply: reply,
+      recast: recast,
+      nativeReply: nativeReply,
+      nativeRecast: nativeRecast,
+    );
   }
 }

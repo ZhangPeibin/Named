@@ -744,13 +744,22 @@ class _PracticePageState extends ConsumerState<PracticePage> {
           _contextCallout(context, word.context!),
           const SizedBox(height: AppSpacing.s16),
         ],
-        if (sense != null)
-          Text(
-            sense.definitionEn.isNotEmpty
-                ? sense.definitionEn
-                : sense.definitionZh,
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
+        if (sense != null) ...[
+          if (sense.definitionEn.isNotEmpty)
+            Text(
+              sense.definitionEn,
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+          if (sense.definitionZh.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.s4),
+            Text(
+              sense.definitionZh,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: palette.muted),
+            ),
+          ],
+        ],
         const SizedBox(height: AppSpacing.s12),
         AppField(
           label: t.recallPrompt,
@@ -897,10 +906,20 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                       index == 0 ||
                       _useMessages[index - 1].isLearner !=
                           _useMessages[index].isLearner,
+                  secondaryLabel: _useMessages[index].isLearner
+                      ? null
+                      : t.translationLabel,
+                  secondaryText: _useMessages[index].isLearner
+                      ? null
+                      : _useMessages[index].nativeText,
                 ),
                 if (_useMessages[index].recast != null) ...[
                   const SizedBox(height: AppSpacing.s6),
-                  _recastCard(context, _useMessages[index].recast!),
+                  _recastCard(
+                    context,
+                    _useMessages[index].recast!,
+                    _useMessages[index].nativeRecast,
+                  ),
                 ],
                 const SizedBox(height: AppSpacing.s10),
               ],
@@ -955,8 +974,9 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     );
   }
 
-  Widget _recastCard(BuildContext context, String text) {
+  Widget _recastCard(BuildContext context, String text, String? nativeText) {
     final palette = context.appPalette;
+    final native = nativeText?.trim() ?? '';
     return Padding(
       padding: const EdgeInsets.only(
         left: AppSpacing.s24,
@@ -980,6 +1000,15 @@ class _PracticePageState extends ConsumerState<PracticePage> {
             ),
             const SizedBox(height: AppSpacing.s4),
             Text(text, style: Theme.of(context).textTheme.bodyMedium),
+            if (native.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.s6),
+              Text(
+                native,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: palette.muted),
+              ),
+            ],
           ],
         ),
       ),
@@ -1175,6 +1204,8 @@ class _PracticePageState extends ConsumerState<PracticePage> {
             text: reply.reply,
             isLearner: false,
             recast: reply.recast,
+            nativeText: reply.nativeReply,
+            nativeRecast: reply.nativeRecast,
           ),
         );
         _useHistory.add(PracticeTurn(role: 'assistant', text: reply.reply));
@@ -1754,9 +1785,17 @@ class _PracticeComposer extends StatelessWidget {
 }
 
 class _UseMessage {
-  const _UseMessage({required this.text, required this.isLearner, this.recast});
+  const _UseMessage({
+    required this.text,
+    required this.isLearner,
+    this.recast,
+    this.nativeText,
+    this.nativeRecast,
+  });
 
   final String text;
   final bool isLearner;
   final String? recast;
+  final String? nativeText;
+  final String? nativeRecast;
 }

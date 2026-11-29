@@ -47,7 +47,8 @@ class _FakePracticeApi implements PracticeApi {
     return const PracticeReplyDto(
       reply: 'That sounds nice.',
       recast: 'I saw a tree yesterday.',
-      nativeReply: null,
+      nativeReply: '听起来不错。',
+      nativeRecast: '我昨天看到了一棵树。',
     );
   }
 }
@@ -154,6 +155,7 @@ void main() {
     await tester.tap(find.byKey(const Key('practice.option.tree')));
     await tester.pumpAndSettle();
     await _swipeNext(tester);
+    expect(find.text('有树干和树枝的高大植物'), findsOneWidget);
     await tester.enterText(
       find.byKey(const Key('practice.recallInput')),
       'tree',
@@ -174,6 +176,8 @@ void main() {
     await tester.tap(find.byKey(const Key('practice.send')));
     await tester.pumpAndSettle();
     expect(api.replies, 1);
+    expect(find.text('听起来不错。'), findsOneWidget);
+    expect(find.text('我昨天看到了一棵树。'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const Key('practice.useInput')),

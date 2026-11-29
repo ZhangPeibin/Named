@@ -412,6 +412,7 @@
     "useTurnsLeft": "{count} more turns",
     "useTurnsDone": "Two replies done. Tap Finish when you're ready.",
     "useError": "Could not send. Try again.",
+    "translationLabel": "Translation",
     "recastLabel": "More natural",
     "completeTitle": "Practice complete",
     "completeCount": "You have practiced this word {count} times.",

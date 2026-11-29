@@ -37,3 +37,4 @@ class PracticeReplyOut(BaseModel):
     reply: str = Field(min_length=1, max_length=1000)
     recast: str | None = Field(default=None, max_length=1000)
     native_reply: str | None = Field(default=None, max_length=1000)
+    native_recast: str | None = Field(default=None, max_length=1000)

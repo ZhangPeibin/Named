@@ -1331,6 +1331,9 @@ class Translations$practice$en {
 	/// en: 'Could not send. Try again.'
 	String get useError => 'Could not send. Try again.';
 
+	/// en: 'Translation'
+	String get translationLabel => 'Translation';
+
 	/// en: 'More natural'
 	String get recastLabel => 'More natural';
 
@@ -2471,6 +2474,7 @@ extension on Translations {
 			'practice.useTurnsLeft' => '{count} more turns',
 			'practice.useTurnsDone' => 'Two replies done. Tap Finish when you\'re ready.',
 			'practice.useError' => 'Could not send. Try again.',
+			'practice.translationLabel' => 'Translation',
 			'practice.recastLabel' => 'More natural',
 			'practice.completeTitle' => 'Practice complete',
 			'practice.completeCount' => 'You have practiced this word {count} times.',
@@ -2607,9 +2611,9 @@ extension on Translations {
 			'challenge.practiceSentenceHint' => 'Listen, then say the whole sentence.',
 			'challenge.practiceDictation' => 'Listen and type the sentence.',
 			'challenge.practiceCloze' => 'Fill in the blank.',
-			'challenge.practiceTranslate' => 'Translate into English.',
 			_ => null,
 		} ?? switch (path) {
+			'challenge.practiceTranslate' => 'Translate into English.',
 			'challenge.practiceFreePrompt' => 'Write your own sentence using “{word}”.',
 			'challenge.practiceModel' => 'Sample: {answer}',
 			'challenge.content' => 'This round',

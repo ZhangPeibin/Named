@@ -21,10 +21,17 @@ class PracticeWord {
 }
 
 class PracticeReply {
-  const PracticeReply({required this.reply, required this.recast});
+  const PracticeReply({
+    required this.reply,
+    required this.recast,
+    this.nativeReply,
+    this.nativeRecast,
+  });
 
   final String reply;
   final String? recast;
+  final String? nativeReply;
+  final String? nativeRecast;
 }
 
 class PracticeTurn {

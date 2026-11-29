@@ -44,17 +44,23 @@ native_reply:
 - Give a faithful translation of `reply` into the learner's native language.
 - Leave it null when the learner's native language is English.
 
+native_recast:
+- When recast is present, give a faithful translation of recast into the
+  learner's native language.
+- Leave it null when recast is null or the learner's native language is English.
+
 Output fields:
 - reply: the assistant message in English. Plain text only.
 - recast: the optional natural version of the learner's sentence.
 - native_reply: the optional translation of reply.
+- native_recast: the optional translation of recast.
 """)
 
 
 SPEC = register(
     AgentSpec(
         name="practice",
-        prompt_version="practice-v2",
+        prompt_version="practice-v3",
         system_prompt=SYSTEM_PROMPT,
         output_type=PracticeReplyOut,
         error_code="practice_agent_failed",

@@ -220,11 +220,14 @@ async def practice_reply(
         raise agent_api_error(exc, SPEC) from exc
 
     native_reply = response.native_reply
+    native_recast = response.native_recast
     if native_language.lower().startswith("en"):
         native_reply = None
+        native_recast = None
 
     return PracticeReplyOut(
         reply=response.reply,
         recast=response.recast,
         native_reply=native_reply,
+        native_recast=native_recast,
     )

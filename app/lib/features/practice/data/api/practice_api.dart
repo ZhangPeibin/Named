@@ -148,6 +148,7 @@ class MockPracticeApi implements PracticeApi {
       reply: 'That sounds nice. How often do you see it?',
       recast: 'I saw a tree in the park yesterday.',
       nativeReply: null,
+      nativeRecast: null,
     );
   }
 }
