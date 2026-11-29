@@ -59,6 +59,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
   bool _isTranscribing = false;
   bool _isLoadingEarlier = false;
   bool _didInitialScroll = false;
+  int _scrollRequest = 0;
   late final ComposerHintSelector _hintSelector;
   Timer? _hintTimer;
   Timer? _dayTimer;
@@ -409,7 +410,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
       final naming = ref
           .read(timelineControllerProvider.notifier)
           .createNamed(text);
-      _scheduleScrollToBottom(animate: true);
+      unawaited(_scrollToBottomSmooth());
       await naming;
       if (!mounted) {
         return;
@@ -417,7 +418,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
       ref.invalidate(wordShelfProvider);
       ref.invalidate(progressProvider);
       _textController.clear();
-      _settleScrollToBottom();
+      unawaited(_scrollToBottomSmooth());
     } on ApiException catch (error) {
       if (mounted) {
         setState(() => _error = error.message);
@@ -531,7 +532,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
         title: item.word?.spelling ?? item.inputText ?? 'Talk',
       );
       ref.invalidate(progressProvider);
-      _scheduleScrollToBottom(animate: true);
+      unawaited(_scrollToBottomSmooth());
     } on ApiException catch (error) {
       if (mounted) {
         setState(() => _error = error.message);
@@ -573,7 +574,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
         title: item.scene.naturalEnglish,
       );
       ref.invalidate(progressProvider);
-      _scheduleScrollToBottom(animate: true);
+      unawaited(_scrollToBottomSmooth());
     } on ApiException catch (error) {
       if (mounted) {
         setState(() => _error = error.message);
@@ -617,24 +618,37 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
     });
   }
 
-  void _scheduleScrollToBottom({bool animate = false}) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) {
-        return;
-      }
-      final target = _scrollController.position.maxScrollExtent;
-      if (animate) {
-        unawaited(
-          _scrollController.animateTo(
-            target,
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-          ),
-        );
-      } else {
-        _scrollController.jumpTo(target);
-      }
-    });
+  Future<void> _scrollToBottomSmooth() async {
+    final request = ++_scrollRequest;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted ||
+        !_scrollController.hasClients ||
+        request != _scrollRequest) {
+      return;
+    }
+    final position = _scrollController.position;
+    final target = position.maxScrollExtent;
+    if ((position.pixels - target).abs() < 1) {
+      return;
+    }
+    await _scrollController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+    if (!mounted ||
+        !_scrollController.hasClients ||
+        request != _scrollRequest) {
+      return;
+    }
+    final updated = _scrollController.position.maxScrollExtent;
+    if ((updated - target).abs() > 1) {
+      await _scrollController.animateTo(
+        updated,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   @override
