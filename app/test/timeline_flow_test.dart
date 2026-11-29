@@ -393,6 +393,54 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('can scroll up through older timeline cards', (tester) async {
+    tester.view.physicalSize = const Size(390, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const config = AppConfig(
+      appName: 'Test App',
+      environment: AppEnvironment.dev,
+      apiBaseUrl: 'https://api.test',
+      useMockApi: true,
+    );
+
+    await pumpTemplateApp(
+      tester,
+      app: ProviderScope(
+        overrides: [
+          appConfigProvider.overrideWithValue(config),
+          companionRepositoryProvider.overrideWithValue(_namedCompanion),
+          authNotifierProvider.overrideWith(_SignedInAuthNotifier.new),
+          soulProvider.overrideWith(
+            (ref) async => const Soul(nativeLanguage: 'en'),
+          ),
+          timelineControllerProvider.overrideWith(
+            _SeededTimelineController.new,
+          ),
+        ],
+        child: const TemplateApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final list = tester.widget<ListView>(
+      find.byKey(const Key('timeline.list')),
+    );
+    final controller = list.controller!;
+    final bottom = controller.position.maxScrollExtent;
+    expect(controller.offset, closeTo(bottom, 1));
+
+    await tester.drag(
+      find.byKey(const Key('timeline.list')),
+      const Offset(0, 500),
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.offset, lessThan(bottom));
+  });
 }
 
 class _SignedInAuthNotifier extends AuthNotifier {

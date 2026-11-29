@@ -59,7 +59,8 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
   bool _isTranscribing = false;
   bool _isLoadingEarlier = false;
   bool _didInitialScroll = false;
-  bool _stickToBottom = true;
+  bool _stickToBottom = false;
+  int _stickRequest = 0;
   int _scrollRequest = 0;
   late final ComposerHintSelector _hintSelector;
   Timer? _hintTimer;
@@ -244,10 +245,6 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
 
   void _handleTimelineScroll() {
     _updateTrailVisibility();
-    if (_scrollController.hasClients) {
-      final position = _scrollController.position;
-      _stickToBottom = position.pixels >= position.maxScrollExtent - 8;
-    }
     if (!_didInitialScroll ||
         _isLoadingEarlier ||
         !_scrollController.hasClients ||
@@ -382,7 +379,6 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
     if (text.isEmpty || _isSubmitting) {
       return;
     }
-    _stickToBottom = true;
     FocusScope.of(context).unfocus();
     setState(() {
       _error = null;
@@ -413,6 +409,8 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
           return;
         }
       }
+      final stickRequest = ++_stickRequest;
+      _stickToBottom = true;
       final naming = ref
           .read(timelineControllerProvider.notifier)
           .createNamed(text);
@@ -423,9 +421,10 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
       ref.invalidate(wordShelfProvider);
       ref.invalidate(progressProvider);
       _textController.clear();
-      unawaited(_scrollToBottomSmooth());
+      unawaited(_finishStickToBottom(stickRequest));
     } on ApiException catch (error) {
       if (mounted) {
+        _stickToBottom = false;
         setState(() => _error = error.message);
       }
     } finally {
@@ -611,16 +610,25 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
     }
   }
 
-  void _settleScrollToBottom([int remaining = 4]) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+  Future<void> _finishStickToBottom(int request) async {
+    await _scrollToBottomSmooth();
+    if (request == _stickRequest) {
+      _stickToBottom = false;
+    }
+  }
+
+  Future<void> _settleScrollToBottom() async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      await WidgetsBinding.instance.endOfFrame;
       if (!mounted || !_scrollController.hasClients) {
         return;
       }
-      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-      if (remaining > 0) {
-        _settleScrollToBottom(remaining - 1);
+      final position = _scrollController.position;
+      if ((position.pixels - position.maxScrollExtent).abs() < 1) {
+        return;
       }
-    });
+      position.jumpTo(position.maxScrollExtent);
+    }
   }
 
   Future<void> _scrollToBottomSmooth() async {
@@ -880,7 +888,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
 
     if (!_didInitialScroll) {
       _didInitialScroll = true;
-      _settleScrollToBottom();
+      unawaited(_settleScrollToBottom());
     }
 
     final hasActiveChallenge =
