@@ -73,7 +73,8 @@ Future<T?> showAppBottomSheet<T>({
   required WidgetBuilder builder,
   bool isDismissible = true,
   bool isScrollControlled = true,
-}) {
+}) async {
+  FocusManager.instance.primaryFocus?.unfocus();
   // Keep the sheet inside the same provider scope as the caller so widgets
   // that read providers (e.g. the audio control) work when the modal overlay
   // is not itself under a ProviderScope.
@@ -84,7 +85,7 @@ Future<T?> showAppBottomSheet<T>({
     container = null;
   }
 
-  return showModalBottomSheet<T>(
+  final result = await showModalBottomSheet<T>(
     context: context,
     isDismissible: isDismissible,
     isScrollControlled: isScrollControlled,
@@ -113,4 +114,6 @@ Future<T?> showAppBottomSheet<T>({
       );
     },
   );
+  FocusManager.instance.primaryFocus?.unfocus();
+  return result;
 }
