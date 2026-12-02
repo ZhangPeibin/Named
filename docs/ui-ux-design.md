@@ -83,7 +83,13 @@ Key states include first use, empty timeline, processing, request failure, long 
 
 Soul → Timeline → Name a thing or describe a moment → Word card or Moment card → Talk → Talk event.
 
-The composer is the product entry point: the learner sees something, names it, or describes what happened, and gets one English result. A word or short noun phrase becomes a Word card; a complete sentence becomes a Moment card with natural English and key chunks. There is no candidate picker. Challenge/task prompts are deferred; when added they must not turn the timeline into a course dashboard.
+The composer is the product entry point: the learner sees something, names it, or describes what happened, and gets one English result. A word or short noun phrase becomes a Word card; a complete sentence becomes a Moment card with natural English and key chunks. Text input has no candidate picker; photo naming is the one place where the learner picks among detected objects. Challenge/task prompts are deferred; when added they must not turn the timeline into a course dashboard.
+
+### Photo naming
+
+Timeline composer camera → take or choose a photo → English labels on the objects → select up to three → Add to timeline → Word cards keep the photo.
+
+Each object gets a box and an opaque English label. The label never sits directly on a busy photo without its own surface. A chip list under the photo repeats the same objects so the learner can still choose when a box is small, overlapping, or wrong. Word cards show a small photo thumbnail; the word details sheet shows the full photo.
 
 ### Practice (pending)
 

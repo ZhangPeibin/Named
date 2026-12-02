@@ -15,6 +15,7 @@ Named 的产品核心不是“聊天框”，而是把学习者看到的、说�
 | --- | --- | --- |
 | 判断输入是命令还是学习内容 | `intent` | 只需要分类，调用要快；不需要生成内容 |
 | 命名一个词/一句话/一张图 | `discovery` | 要判断 word/scene，并生成完整词卡或场景卡 |
+| 从照片里找出可命名的物体 | `photo_scan` | 只需要物体和边界框，不生成词卡内容 |
 | 把中文/混合词解析成英文词 | `word_lookup` | 只解析一个词，输出极小，必须快 |
 | 聊天练习 | `talk` | 要同时返回回复、纠错、标注、记忆，输出大 |
 | “这句话怎么说” | `help` | 只给一个自然英文句子，不能反问 |
@@ -40,6 +41,7 @@ Named 的产品核心不是“聊天框”，而是把学习者看到的、说�
 | --- | --- | --- | --- | --- | --- |
 | `intent` | `intent-v1` | `POST /api/v1/assistant/route` | 意图 + 置信度 | 是 | 无 |
 | `discovery` | `settings.ai_prompt_version`（当前 `discover-v3`） | `POST /api/v1/discoveries`、`/{id}/focus`，以及 lookup 未命中 | 单词或场景完整内容 | 是 | Discovery、Word、WordContent、记忆 |
+| `photo_scan` | `photo-scan-v2` | `POST /api/v1/photo-scans` | 照片中的物体 + 归一化边界框 | 是 | PhotoScan、图片存储 |
 | `word_lookup` | `word-lookup-v1` | `GET /api/v1/words/lookup`（中文/混合） | 一个英文词 | 是 | 无 |
 | `word_card` | `word-card-v1` | `GET /api/v1/words/lookup?level=card` | 轻量词卡字段 | 是 | WordContent(card) |
 | `talk` | `talk-v1` | `POST /api/v1/conversations/{id}/messages` | 回复 + 母语解释 + 英文改写 + 纠错 + 标注 + 记忆 | 是 | 消息、纠错、标注、记忆、错误画像、TTS、经验任务 |
@@ -58,6 +60,7 @@ Named 的产品核心不是“聊天框”，而是把学习者看到的、说�
 除 `daily_read` / `daily_translation` 外，所有 Agent 都通过 `backend/src/agents/runtime.py` 的 `AgentRuntime` 运行。
 
 - **模型**：`deepseek:deepseek-flash`，`thinking=False`（`backend/src/ai.py`）。
+- **视觉模型**：`photo_scan` 使用独立的 vision runtime，模型来自 `ai_vision_model`（默认 `dashscope:qwen3.7-flash`），通过 `dashscope_openai_base_url` 接入 DashScope 的 OpenAI-compatible 端点。
 - **超时**：默认 `ai_agent_timeout_seconds = 60s`。
 - **重试**：默认 `ai_agent_max_attempts = 2`，退避 `0.5s × attempt`。
 - **结构化输出**：pydantic-ai 按 `AgentSpec.output_type` 校验 JSON；校验失败会重试/报错。
@@ -305,6 +308,67 @@ Learner input: {text or '(image only)'}
 Learner native language: {native_language}
 Optional context: {context or '(none)'}
 Confirmed English label: {confirmed_label or '(not confirmed)'}
+```
+
+---
+
+### 4.2a `photo_scan` — 在一张照片里找出可命名的物体
+
+**职责**
+看一张照片，返回最多 6 个可以命名的日常物体。每个物体包含英文标签、母语标签、置信度和归一化边界框 `[x1, y1, x2, y2]`（0..1）。它不生成词卡内容，也不判断 word/scene。
+
+**为什么需要**
+Discover 的 `discovery` agent 只返回一个 top-1 结果。用户拍下一张有多个物体的照片时，需要先看到所有可命名的物体，再决定加入哪些。把“找物体”和“生成词卡”拆开，可以让确认焦点这一步更轻、更快。
+
+**入口**
+`POST /api/v1/photo-scans`（multipart `image`）。客户端随后调用 `POST /api/v1/photo-scans/{id}/add`，为选中的物体生成词卡。
+
+**输入**
+- 图片字节
+- 用户母语
+- 最大物体数（`photo_scan_max_objects`，默认 6）
+
+**输出**
+`PhotoScanOutput { objects: PhotoObject[], warnings[] }`。`PhotoObject` 包含 `label_en`、`label_zh`、`confidence`、`box`、`reason`。
+
+**运行方式**
+独立的 vision runtime；同步；默认超时 30 秒，最多 2 次尝试。模型不可用或没有访问权限时返回 502 `photo_scan_failed`。
+
+**副作用**
+- 创建 `PhotoScan`
+- 图片存到 `photo-scans/` 下的 `MediaStore`
+- `add` 时为每个选中物体创建 `Discovery`、`Word` 和 `WordContent`，所有词卡共享同一张照片
+
+**System prompt**
+```text
+You name everyday objects in a photo for an English learner.
+
+Return up to the requested number of separate, nameable objects. Rank them by how
+useful the English word is to an everyday learner. Skip people, faces, body parts
+(hands, arms, fingers), crowds, text, logos, and vague background.
+
+For every object:
+- label_en: one natural English noun or short noun phrase.
+- label_zh: the same object in the learner's native language.
+- confidence: 0 to 1. Use a lower value when the object is unclear.
+- box: [x1, y1, x2, y2] normalized to 0..1 from the top-left corner of the
+  image. The box must tightly surround the object.
+- reason: one short phrase explaining why this object is useful.
+
+Rules:
+- Return separate objects, not a scene description.
+- Do not return the same label twice.
+- Do not infer age, gender, identity, or any personal information.
+- Do not name people, faces, or body parts, even when they hold an object.
+- If you cannot find a clear object, return an empty list.
+- Return only the structured result. Do not add Markdown or prose.
+```
+
+**User prompt**
+```text
+Learner native language: {native_language}
+Max objects: {max_objects}
+Name the objects in this photo.
 ```
 
 ---
@@ -1045,6 +1109,7 @@ Learner native language: {native_language}
 | 模型配置 | `backend/src/ai.py`, `backend/src/config.py` |
 | intent | `backend/src/assistant/agent.py`, `backend/src/assistant/router.py` |
 | discovery / word_lookup | `backend/src/discovery/agent.py`, `backend/src/discovery/word_lookup_agent.py`, `backend/src/discovery/service.py` |
+| photo_scan | `backend/src/discovery/photo_agent.py`, `backend/src/discovery/photo_service.py`, `backend/src/discovery/photo_router.py` |
 | talk / help / experience | `backend/src/talk/agent.py`, `backend/src/talk/service.py`, `backend/src/experience/agent.py`, `backend/src/experience/worker.py` |
 | question | `backend/src/question/agent.py`, `backend/src/question/service.py` |
 | sentence | `backend/src/sentence/agent.py`, `backend/src/sentence/router.py` |
