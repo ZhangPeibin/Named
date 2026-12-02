@@ -35,7 +35,7 @@ from discovery.word_card_agent import WordCardAgent, get_word_card_agent
 from discovery.word_lookup_agent import WordLookupAgent, get_word_lookup_agent
 from errors import ApiError
 from images import ImageError, process_image
-from models import Discovery
+from models import Discovery, PhotoScan
 from ratelimit import DiscoverRateLimitDep
 from tts.deps import MediaStoreDep, WordAudioServiceDep
 
@@ -284,6 +284,16 @@ async def read_image(
         )
         .limit(1)
     )
+    if owned is None:
+        owned = await session.scalar(
+            select(PhotoScan.id)
+            .where(
+                PhotoScan.image_key == key,
+                PhotoScan.account_id == current.account.id,
+                PhotoScan.deleted_at.is_(None),
+            )
+            .limit(1)
+        )
     if owned is None:
         raise ApiError("Image not found.", status_code=404, code="image_not_found")
 

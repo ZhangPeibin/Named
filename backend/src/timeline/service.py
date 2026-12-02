@@ -47,6 +47,12 @@ def _parse_before(value: str | None) -> datetime | None:
     return parsed
 
 
+def _image_url(settings, image_key: str | None) -> str | None:
+    if not image_key:
+        return None
+    return f"{settings.image_url_prefix.rstrip('/')}/{image_key}"
+
+
 async def _native_language(session: AsyncSession, account_id: str) -> str:
     profile = await session.get(SoulProfile, account_id)
     if profile is None:
@@ -131,6 +137,7 @@ async def _word_items(
                 focus_kind=row.focus_kind,
                 word_id=row.word_id,
                 word=word,
+                image_url=_image_url(audio_service.settings, row.image_key),
                 audio=audio,
                 conversation_id=conversation_by_word.get(row.word_id),
             )
@@ -195,6 +202,7 @@ async def _scene_items(
                 input_text=row.input_text,
                 input_language=row.input_language,
                 scene=scene,
+                image_url=_image_url(audio_service.settings, row.image_key),
                 audio=audio,
                 conversation_id=conversation_by_scene.get(row.id),
             )

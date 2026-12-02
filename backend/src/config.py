@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     auth_fixed_code: str | None = None
 
     ai_model: str = "deepseek:deepseek-flash"
+    ai_vision_model: str = "dashscope:qwen3.7-flash"
     ai_prompt_version: str = "discover-v3"
     ai_agent_timeout_seconds: float = 60.0
     ai_agent_max_attempts: int = 2
@@ -30,6 +31,7 @@ class Settings(BaseSettings):
     dashscope_api_key: str | None = None
     dashscope_workspace: str | None = None
     dashscope_region: str = "cn-beijing"
+    dashscope_openai_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
     dashscope_websocket_url: str | None = None
     tts_model: str = "qwen-audio-3.1-tts-flash"
     tts_voice_us: str = "Cindy_v3.1"
@@ -50,6 +52,8 @@ class Settings(BaseSettings):
     image_url_prefix: str = "/api/v1/images"
     image_max_bytes: int = 10 * 1024 * 1024
     image_max_dimension: int = 2048
+    photo_scan_max_objects: int = 6
+    photo_scan_max_select: int = 3
     rate_limit_discover_per_minute: int = 30
     rate_limit_talk_per_minute: int = 60
 

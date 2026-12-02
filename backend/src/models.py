@@ -183,8 +183,30 @@ class WordAttempt(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
 
 
+class PhotoScan(Base):
+    __tablename__ = "photo_scans"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    account_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("accounts.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    image_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    detections_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 class Discovery(Base):
     __tablename__ = "discoveries"
+    __table_args__ = (
+        UniqueConstraint(
+            "photo_scan_id",
+            "photo_object_id",
+            name="uq_discoveries_photo_object",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     account_id: Mapped[str] = mapped_column(
@@ -194,6 +216,13 @@ class Discovery(Base):
     input_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     context: Mapped[str | None] = mapped_column(Text, nullable=True)
     image_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    photo_scan_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("photo_scans.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    photo_object_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     input_language: Mapped[str | None] = mapped_column(String(16), nullable=True)
     focus_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
     word_id: Mapped[str | None] = mapped_column(

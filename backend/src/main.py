@@ -19,6 +19,7 @@ from companion.router import router as companion_router
 from config import get_settings
 from daily.router import router as daily_router
 from database import engine
+from discovery.photo_router import router as photo_router
 from discovery.router import image_router, word_router
 from discovery.router import router as discovery_router
 from errors import ApiError
@@ -123,6 +124,7 @@ app.include_router(soul_router, prefix=settings.api_v1_prefix)
 app.include_router(companion_router, prefix=settings.api_v1_prefix)
 app.include_router(assistant_router, prefix=settings.api_v1_prefix)
 app.include_router(discovery_router, prefix=settings.api_v1_prefix)
+app.include_router(photo_router, prefix=settings.api_v1_prefix)
 app.include_router(word_router, prefix=settings.api_v1_prefix)
 app.include_router(image_router, prefix=settings.api_v1_prefix)
 app.include_router(audio_router, prefix=settings.api_v1_prefix)

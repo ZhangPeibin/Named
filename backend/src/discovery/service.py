@@ -40,6 +40,7 @@ from models import (
     Conversation,
     Discovery,
     DiscoveryCandidate,
+    PhotoScan,
     SoulProfile,
     Word,
     WordAttempt,
@@ -195,6 +196,30 @@ async def _get_or_create_word_content(
     session.add(content)
     await session.flush()
     return word, payload
+
+
+async def ensure_word_content(
+    session: AsyncSession,
+    label: str,
+    native_language: str,
+    settings: Settings,
+    agent: DiscoveryAgent,
+    context: str | None = None,
+) -> tuple[Word, WordPayload]:
+    return await _get_or_create_word_content(
+        session,
+        label,
+        None,
+        native_language,
+        settings,
+        agent,
+        context,
+        confirmed_label=label,
+    )
+
+
+async def get_native_language(session: AsyncSession, account_id: str) -> str:
+    return await _native_language(session, account_id)
 
 
 async def _get_or_create_word_card(
@@ -360,6 +385,23 @@ async def _discovery_out(
         scene_audio=scene_audio,
         needs_confirmation=status == "needs_confirmation",
         warnings=discovery.warnings_json or [],
+    )
+
+
+async def build_discovery_out(
+    session: AsyncSession,
+    discovery: Discovery,
+    settings: Settings,
+    audio_service: WordAudioService,
+    *,
+    cached_audio_only: bool = True,
+) -> DiscoveryOut:
+    return await _discovery_out(
+        session,
+        discovery,
+        settings,
+        audio_service,
+        cached_audio_only=cached_audio_only,
     )
 
 
@@ -899,8 +941,23 @@ async def delete_discovery(
     store: MediaStore,
 ) -> None:
     discovery = await _get_discovery(session, account_id, discovery_id)
-    if discovery.image_key:
+    if discovery.image_key and discovery.photo_scan_id is None:
         await store.delete(discovery.image_key)
+    if discovery.photo_scan_id is not None:
+        remaining = await session.scalar(
+            select(Discovery.id)
+            .where(
+                Discovery.photo_scan_id == discovery.photo_scan_id,
+                Discovery.id != discovery.id,
+                Discovery.deleted_at.is_(None),
+            )
+            .limit(1)
+        )
+        if remaining is None:
+            scan = await session.get(PhotoScan, discovery.photo_scan_id)
+            if scan is not None and scan.deleted_at is None:
+                await store.delete(scan.image_key)
+                scan.deleted_at = utcnow()
     discovery.deleted_at = utcnow()
     await session.commit()
 

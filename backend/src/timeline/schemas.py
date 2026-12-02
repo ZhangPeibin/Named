@@ -16,6 +16,7 @@ class TimelineWordItem(BaseModel):
     focus_kind: str | None
     word_id: str | None
     word: WordPayload | None
+    image_url: str | None = None
     audio: AudioOut | None = None
     conversation_id: str | None = None
 
@@ -27,6 +28,7 @@ class TimelineSceneItem(BaseModel):
     input_text: str | None
     input_language: str | None
     scene: ScenePayload
+    image_url: str | None = None
     audio: SpeechAudioOut | None = None
     conversation_id: str | None = None
 

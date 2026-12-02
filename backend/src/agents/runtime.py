@@ -66,10 +66,12 @@ class AgentRuntime:
         settings: Settings,
         *,
         agent_factory: AgentFactory | None = None,
+        model_name: str | None = None,
     ) -> None:
         self._model = model
         self._model_settings = model_settings
         self._settings = settings
+        self._model_name = model_name or getattr(model, "model_name", None) or settings.ai_model
         self._agent_factory = agent_factory or self._build_pydantic_agent
         self._agents: dict[str, RunnableAgent] = {}
 
@@ -117,7 +119,7 @@ class AgentRuntime:
                     "retryable=%s error=%s",
                     spec.name,
                     prompt_version,
-                    self._settings.ai_model,
+                    self._model_name,
                     attempt,
                     retryable,
                     type(exc).__name__,
@@ -133,7 +135,7 @@ class AgentRuntime:
                 "input_tokens=%s output_tokens=%s outcome=ok",
                 spec.name,
                 prompt_version,
-                self._settings.ai_model,
+                self._model_name,
                 attempt,
                 (time.perf_counter() - started_at) * 1000,
                 getattr(usage, "input_tokens", None),

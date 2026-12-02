@@ -22,6 +22,7 @@ from models import (
     MemoryItem,
     MessageAnnotation,
     MessageCorrection,
+    PhotoScan,
     SoulProfile,
     WordAttempt,
     WordProgress,
@@ -47,6 +48,9 @@ async def purge_expired_deletions(session: AsyncSession, store: MediaStore) -> i
         )
         conversations = list(
             await session.scalars(select(Conversation).where(Conversation.account_id == account.id))
+        )
+        scans = list(
+            await session.scalars(select(PhotoScan).where(PhotoScan.account_id == account.id))
         )
         conversation_ids = [conversation.id for conversation in conversations]
         messages = []
@@ -77,6 +81,13 @@ async def purge_expired_deletions(session: AsyncSession, store: MediaStore) -> i
                     await store.delete(message.audio_key)
                 except Exception:
                     logger.warning("Could not delete message audio during purge.")
+        for scan in scans:
+            if not scan.image_key:
+                continue
+            try:
+                await store.delete(scan.image_key)
+            except Exception:
+                logger.warning("Could not delete photo scan image during purge.")
 
         if message_ids:
             await session.execute(
@@ -118,6 +129,7 @@ async def purge_expired_deletions(session: AsyncSession, store: MediaStore) -> i
             )
         await session.execute(delete(Experience).where(Experience.account_id == account.id))
         await session.execute(delete(ExperienceJob).where(ExperienceJob.account_id == account.id))
+        await session.execute(delete(PhotoScan).where(PhotoScan.account_id == account.id))
         await session.execute(delete(WordAttempt).where(WordAttempt.account_id == account.id))
         await session.execute(delete(WordProgress).where(WordProgress.account_id == account.id))
         await session.execute(delete(MemoryItem).where(MemoryItem.account_id == account.id))
