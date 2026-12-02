@@ -33,6 +33,7 @@ enum AppLineGlyph {
   forward,
   volume,
   mic,
+  camera,
   // semantic
   translate,
   leaf,
@@ -474,6 +475,14 @@ Path _pathFor(AppLineGlyph glyph) {
         ..lineTo(15.6, 13.5)
         ..lineTo(19.5, 17.4);
       return p;
+    case AppLineGlyph.camera:
+      return Path()
+        ..addPath(_roundRect(3.5, 7, 20.5, 19.5, 2.6), Offset.zero)
+        ..moveTo(8, 7)
+        ..lineTo(9.6, 4.5)
+        ..lineTo(14.4, 4.5)
+        ..lineTo(16, 7)
+        ..addOval(Rect.fromCircle(center: const Offset(12, 13.2), radius: 3.6));
     case AppLineGlyph.thumbUp:
       return Path()
         ..addPath(_roundRect(4, 10, 7.5, 20, 1.6), Offset.zero)

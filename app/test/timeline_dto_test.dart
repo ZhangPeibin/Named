@@ -30,6 +30,7 @@ void main() {
           'focus_kind': 'word',
           'word_id': 'word-1',
           'conversation_id': 'conversation-1',
+          'image_url': '/api/v1/images/photo-scans/photo-1.jpg',
           'word': {
             'spelling': 'tree',
             'ipa': {'us': '/triː/'},
@@ -58,6 +59,7 @@ void main() {
     final word = page.items.last as TimelineWordItem;
     expect(word.word?.spelling, 'tree');
     expect(word.conversationId, 'conversation-1');
+    expect(word.imageUrl, '/api/v1/images/photo-scans/photo-1.jpg');
   });
 
   test('parses scene timeline items with audio', () {

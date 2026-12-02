@@ -116,16 +116,35 @@
     "linkNotAllowed": "不允许打开此链接：${url}",
     "loadFailed": "页面加载失败"
   },
-  "explore": {
-    "prompt": "今天，什么吸引了你的注意？",
-    "capturePhoto": "拍一张",
-    "captureTalk": "聊一聊",
-    "captureWrite": "写点什么",
-    "comingSoon": "这个入口下一步接入。",
-    "capturePhotoHint": "今天注意到的一件小事。",
-    "recentlyLearned": "最近学到",
-    "learnedEmpty": "学过的词和表达会出现在这里。",
-    "learnedEmptyHint": "每一次发现，都会让你的世界多一点。"
+  "photo": {
+    "title": "拍下眼前的东西",
+    "emptyTitle": "从一张照片开始",
+    "emptyBody": "拍一张或从相册选一张，我们会标出照片里的物体。",
+    "camera": "拍一张",
+    "gallery": "从相册选",
+    "scanning": "正在找出照片里的英文…",
+    "noObjects": "没有找到清楚的物体。换一张照片，或者直接写下来。",
+    "retry": "再试一次",
+    "retake": "换一张照片",
+    "addToTimeline": "加入 {count} 个到 Timeline",
+    "selectedCount": "已选 {count} 个",
+    "selectionLimit": "最多选 {count} 个",
+    "scanFailed": "暂时读不出这张照片，请再试一次。",
+    "addFailed": "没能加入这些词，请再试一次。",
+    "permissionDenied": "相机或相册权限没有打开，请到系统设置里开启。",
+    "pickerFailed": "打不开相机或相册。",
+    "naming": "正在生成词卡…",
+    "imageUnavailable": "照片暂时不可用"
+  },
+  "readme": {
+    "title": "欢迎来到 Named",
+    "intro": "Named 把你的日常变成英语。",
+    "photo": "拍一张照片：标出照片里的物体，选中的词会进入 Timeline。",
+    "talk": "说一句或写一句：得到自然的英文、解释和例句。",
+    "timeline": "点开 Timeline 卡片：听发音、看用法，也可以进入 Talk 练习。",
+    "companion": "在“我”里给小伙伴取名字，它会陪你聊天。",
+    "photoNote": "照片只用于这次发现，保存在你的账号下。",
+    "start": "开始使用"
   },
   "soul": {
     "title": "我",

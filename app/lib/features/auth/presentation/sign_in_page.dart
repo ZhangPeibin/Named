@@ -7,6 +7,8 @@ import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_text_styles.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/providers/key_value_storage_provider.dart';
+import '../../../core/storage/storage_keys.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_line_icon.dart';
 import '../../../core/widgets/app_otp_field.dart';
@@ -17,6 +19,7 @@ import '../../../i18n/strings.g.dart';
 import '../domain/initial_soul.dart';
 import '../providers/auth_notifier.dart';
 import '../providers/auth_providers.dart';
+import 'widgets/first_run_readme_dialog.dart';
 
 class SignInPage extends ConsumerStatefulWidget {
   const SignInPage({super.key});
@@ -39,12 +42,18 @@ class _SignInPageState extends ConsumerState<SignInPage> {
   bool _codeSent = false;
   bool _isSendingCode = false;
   bool _isVerifying = false;
+  bool _readmeChecked = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     unawaited(Future.microtask(_restorePendingSoul));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(_maybeShowReadme());
+      }
+    });
   }
 
   @override
@@ -64,6 +73,27 @@ class _SignInPageState extends ConsumerState<SignInPage> {
       return;
     }
     _nativeLanguageController.text = language;
+  }
+
+  Future<void> _maybeShowReadme() async {
+    if (_readmeChecked) {
+      return;
+    }
+    _readmeChecked = true;
+    final storage = ref.read(keyValueStorageProvider);
+    final seen = await storage.getBool(StorageKeys.readmeSeen) ?? false;
+    if (!mounted || seen) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const FirstRunReadmeDialog(),
+    );
+    if (!mounted) {
+      return;
+    }
+    await storage.setBool(StorageKeys.readmeSeen, true);
   }
 
   bool get _emailLooksValid {

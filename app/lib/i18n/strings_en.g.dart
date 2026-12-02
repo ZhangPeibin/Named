@@ -49,7 +49,8 @@ class Translations with BaseTranslations<AppLocale, Translations> {
 	late final Translations$auth$en auth = Translations$auth$en._(_root);
 	late final Translations$appUpdate$en appUpdate = Translations$appUpdate$en._(_root);
 	late final Translations$webView$en webView = Translations$webView$en._(_root);
-	late final Translations$explore$en explore = Translations$explore$en._(_root);
+	late final Translations$photo$en photo = Translations$photo$en._(_root);
+	late final Translations$readme$en readme = Translations$readme$en._(_root);
 	late final Translations$soul$en soul = Translations$soul$en._(_root);
 	late final Translations$companion$en companion = Translations$companion$en._(_root);
 	late final Translations$navigation$en navigation = Translations$navigation$en._(_root);
@@ -442,40 +443,100 @@ class Translations$webView$en {
 	String get loadFailed => 'Failed to load page';
 }
 
-// Path: explore
-class Translations$explore$en {
-	Translations$explore$en._(this._root);
+// Path: photo
+class Translations$photo$en {
+	Translations$photo$en._(this._root);
 
 	final Translations _root; // ignore: unused_field
 
 	// Translations
 
-	/// en: 'What caught your attention today?'
-	String get prompt => 'What caught your attention today?';
+	/// en: 'Name what you see'
+	String get title => 'Name what you see';
+
+	/// en: 'Start with a photo'
+	String get emptyTitle => 'Start with a photo';
+
+	/// en: 'Take a photo or choose one. We will label what is in it.'
+	String get emptyBody => 'Take a photo or choose one. We will label what is in it.';
 
 	/// en: 'Take a photo'
-	String get capturePhoto => 'Take a photo';
+	String get camera => 'Take a photo';
 
-	/// en: 'Talk'
-	String get captureTalk => 'Talk';
+	/// en: 'Choose from album'
+	String get gallery => 'Choose from album';
 
-	/// en: 'Write'
-	String get captureWrite => 'Write';
+	/// en: 'Finding English words…'
+	String get scanning => 'Finding English words…';
 
-	/// en: 'This step is coming next.'
-	String get comingSoon => 'This step is coming next.';
+	/// en: 'No clear objects found. Try another photo or write it instead.'
+	String get noObjects => 'No clear objects found. Try another photo or write it instead.';
 
-	/// en: 'A small thing you noticed today.'
-	String get capturePhotoHint => 'A small thing you noticed today.';
+	/// en: 'Try again'
+	String get retry => 'Try again';
 
-	/// en: 'Recently learned'
-	String get recentlyLearned => 'Recently learned';
+	/// en: 'Choose another photo'
+	String get retake => 'Choose another photo';
 
-	/// en: 'Words and expressions you learn will appear here.'
-	String get learnedEmpty => 'Words and expressions you learn will appear here.';
+	/// en: 'Add {count} to timeline'
+	String get addToTimeline => 'Add {count} to timeline';
 
-	/// en: 'Every discovery adds a little to your world.'
-	String get learnedEmptyHint => 'Every discovery adds a little to your world.';
+	/// en: '{count} selected'
+	String get selectedCount => '{count} selected';
+
+	/// en: 'Choose up to {count}'
+	String get selectionLimit => 'Choose up to {count}';
+
+	/// en: 'Could not read this photo. Try again.'
+	String get scanFailed => 'Could not read this photo. Try again.';
+
+	/// en: 'Could not add these words. Try again.'
+	String get addFailed => 'Could not add these words. Try again.';
+
+	/// en: 'Camera or photo access is off. Turn it on in system settings.'
+	String get permissionDenied => 'Camera or photo access is off. Turn it on in system settings.';
+
+	/// en: 'Could not open the camera or photo library.'
+	String get pickerFailed => 'Could not open the camera or photo library.';
+
+	/// en: 'Naming the words…'
+	String get naming => 'Naming the words…';
+
+	/// en: 'Photo unavailable'
+	String get imageUnavailable => 'Photo unavailable';
+}
+
+// Path: readme
+class Translations$readme$en {
+	Translations$readme$en._(this._root);
+
+	final Translations _root; // ignore: unused_field
+
+	// Translations
+
+	/// en: 'Welcome to Named'
+	String get title => 'Welcome to Named';
+
+	/// en: 'Named turns your everyday life into English.'
+	String get intro => 'Named turns your everyday life into English.';
+
+	/// en: 'Take a photo: we label the objects, and the words you pick go to your Timeline.'
+	String get photo => 'Take a photo: we label the objects, and the words you pick go to your Timeline.';
+
+	/// en: 'Say or write a sentence: get natural English, an explanation, and examples.'
+	String get talk => 'Say or write a sentence: get natural English, an explanation, and examples.';
+
+	/// en: 'Open a Timeline card: listen, read usage, or start a Talk.'
+	String get timeline => 'Open a Timeline card: listen, read usage, or start a Talk.';
+
+	/// en: 'Name your companion in Me, and it will chat with you.'
+	String get companion => 'Name your companion in Me, and it will chat with you.';
+
+	/// en: 'Photos are used for this discovery and stored under your account.'
+	String get photoNote => 'Photos are used for this discovery and stored under your account.';
+
+	/// en: 'Start'
+	String get start => 'Start';
 }
 
 // Path: soul
@@ -2197,15 +2258,32 @@ extension on Translations {
 			'webView.openDemo' => 'Open WebView demo',
 			'webView.linkNotAllowed' => ({required Object url}) => 'This link is not allowed: ${url}',
 			'webView.loadFailed' => 'Failed to load page',
-			'explore.prompt' => 'What caught your attention today?',
-			'explore.capturePhoto' => 'Take a photo',
-			'explore.captureTalk' => 'Talk',
-			'explore.captureWrite' => 'Write',
-			'explore.comingSoon' => 'This step is coming next.',
-			'explore.capturePhotoHint' => 'A small thing you noticed today.',
-			'explore.recentlyLearned' => 'Recently learned',
-			'explore.learnedEmpty' => 'Words and expressions you learn will appear here.',
-			'explore.learnedEmptyHint' => 'Every discovery adds a little to your world.',
+			'photo.title' => 'Name what you see',
+			'photo.emptyTitle' => 'Start with a photo',
+			'photo.emptyBody' => 'Take a photo or choose one. We will label what is in it.',
+			'photo.camera' => 'Take a photo',
+			'photo.gallery' => 'Choose from album',
+			'photo.scanning' => 'Finding English words…',
+			'photo.noObjects' => 'No clear objects found. Try another photo or write it instead.',
+			'photo.retry' => 'Try again',
+			'photo.retake' => 'Choose another photo',
+			'photo.addToTimeline' => 'Add {count} to timeline',
+			'photo.selectedCount' => '{count} selected',
+			'photo.selectionLimit' => 'Choose up to {count}',
+			'photo.scanFailed' => 'Could not read this photo. Try again.',
+			'photo.addFailed' => 'Could not add these words. Try again.',
+			'photo.permissionDenied' => 'Camera or photo access is off. Turn it on in system settings.',
+			'photo.pickerFailed' => 'Could not open the camera or photo library.',
+			'photo.naming' => 'Naming the words…',
+			'photo.imageUnavailable' => 'Photo unavailable',
+			'readme.title' => 'Welcome to Named',
+			'readme.intro' => 'Named turns your everyday life into English.',
+			'readme.photo' => 'Take a photo: we label the objects, and the words you pick go to your Timeline.',
+			'readme.talk' => 'Say or write a sentence: get natural English, an explanation, and examples.',
+			'readme.timeline' => 'Open a Timeline card: listen, read usage, or start a Talk.',
+			'readme.companion' => 'Name your companion in Me, and it will chat with you.',
+			'readme.photoNote' => 'Photos are used for this discovery and stored under your account.',
+			'readme.start' => 'Start',
 			'soul.title' => 'Me',
 			'soul.headline' => 'Your world is growing.',
 			'soul.subtitle' => 'A quiet record of what you noticed and said.',
@@ -2594,6 +2672,8 @@ extension on Translations {
 			'challenge.practiceExercise' => 'Practice',
 			'challenge.practiceNext' => 'Next',
 			'challenge.practiceRecord' => 'Record',
+			_ => null,
+		} ?? switch (path) {
 			'challenge.practiceStop' => 'Stop',
 			'challenge.practicePlayback' => 'Play back',
 			'challenge.practiceSkip' => 'Skip',
@@ -2611,8 +2691,6 @@ extension on Translations {
 			'challenge.practiceSentenceHint' => 'Listen, then say the whole sentence.',
 			'challenge.practiceDictation' => 'Listen and type the sentence.',
 			'challenge.practiceCloze' => 'Fill in the blank.',
-			_ => null,
-		} ?? switch (path) {
 			'challenge.practiceTranslate' => 'Translate into English.',
 			'challenge.practiceFreePrompt' => 'Write your own sentence using “{word}”.',
 			'challenge.practiceModel' => 'Sample: {answer}',

@@ -46,7 +46,8 @@ class TranslationsZh with BaseTranslations<AppLocale, Translations> implements T
 	@override late final _Translations$auth$zh auth = _Translations$auth$zh._(_root);
 	@override late final _Translations$appUpdate$zh appUpdate = _Translations$appUpdate$zh._(_root);
 	@override late final _Translations$webView$zh webView = _Translations$webView$zh._(_root);
-	@override late final _Translations$explore$zh explore = _Translations$explore$zh._(_root);
+	@override late final _Translations$photo$zh photo = _Translations$photo$zh._(_root);
+	@override late final _Translations$readme$zh readme = _Translations$readme$zh._(_root);
 	@override late final _Translations$soul$zh soul = _Translations$soul$zh._(_root);
 	@override late final _Translations$companion$zh companion = _Translations$companion$zh._(_root);
 	@override late final _Translations$navigation$zh navigation = _Translations$navigation$zh._(_root);
@@ -243,22 +244,48 @@ class _Translations$webView$zh implements Translations$webView$en {
 	@override String get loadFailed => '页面加载失败';
 }
 
-// Path: explore
-class _Translations$explore$zh implements Translations$explore$en {
-	_Translations$explore$zh._(this._root);
+// Path: photo
+class _Translations$photo$zh implements Translations$photo$en {
+	_Translations$photo$zh._(this._root);
 
 	final TranslationsZh _root; // ignore: unused_field
 
 	// Translations
-	@override String get prompt => '今天，什么吸引了你的注意？';
-	@override String get capturePhoto => '拍一张';
-	@override String get captureTalk => '聊一聊';
-	@override String get captureWrite => '写点什么';
-	@override String get comingSoon => '这个入口下一步接入。';
-	@override String get capturePhotoHint => '今天注意到的一件小事。';
-	@override String get recentlyLearned => '最近学到';
-	@override String get learnedEmpty => '学过的词和表达会出现在这里。';
-	@override String get learnedEmptyHint => '每一次发现，都会让你的世界多一点。';
+	@override String get title => '拍下眼前的东西';
+	@override String get emptyTitle => '从一张照片开始';
+	@override String get emptyBody => '拍一张或从相册选一张，我们会标出照片里的物体。';
+	@override String get camera => '拍一张';
+	@override String get gallery => '从相册选';
+	@override String get scanning => '正在找出照片里的英文…';
+	@override String get noObjects => '没有找到清楚的物体。换一张照片，或者直接写下来。';
+	@override String get retry => '再试一次';
+	@override String get retake => '换一张照片';
+	@override String get addToTimeline => '加入 {count} 个到 Timeline';
+	@override String get selectedCount => '已选 {count} 个';
+	@override String get selectionLimit => '最多选 {count} 个';
+	@override String get scanFailed => '暂时读不出这张照片，请再试一次。';
+	@override String get addFailed => '没能加入这些词，请再试一次。';
+	@override String get permissionDenied => '相机或相册权限没有打开，请到系统设置里开启。';
+	@override String get pickerFailed => '打不开相机或相册。';
+	@override String get naming => '正在生成词卡…';
+	@override String get imageUnavailable => '照片暂时不可用';
+}
+
+// Path: readme
+class _Translations$readme$zh implements Translations$readme$en {
+	_Translations$readme$zh._(this._root);
+
+	final TranslationsZh _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => '欢迎来到 Named';
+	@override String get intro => 'Named 把你的日常变成英语。';
+	@override String get photo => '拍一张照片：标出照片里的物体，选中的词会进入 Timeline。';
+	@override String get talk => '说一句或写一句：得到自然的英文、解释和例句。';
+	@override String get timeline => '点开 Timeline 卡片：听发音、看用法，也可以进入 Talk 练习。';
+	@override String get companion => '在“我”里给小伙伴取名字，它会陪你聊天。';
+	@override String get photoNote => '照片只用于这次发现，保存在你的账号下。';
+	@override String get start => '开始使用';
 }
 
 // Path: soul
@@ -1001,15 +1028,32 @@ extension on TranslationsZh {
 			'webView.openDemo' => '打开 WebView 示例',
 			'webView.linkNotAllowed' => ({required Object url}) => '不允许打开此链接：${url}',
 			'webView.loadFailed' => '页面加载失败',
-			'explore.prompt' => '今天，什么吸引了你的注意？',
-			'explore.capturePhoto' => '拍一张',
-			'explore.captureTalk' => '聊一聊',
-			'explore.captureWrite' => '写点什么',
-			'explore.comingSoon' => '这个入口下一步接入。',
-			'explore.capturePhotoHint' => '今天注意到的一件小事。',
-			'explore.recentlyLearned' => '最近学到',
-			'explore.learnedEmpty' => '学过的词和表达会出现在这里。',
-			'explore.learnedEmptyHint' => '每一次发现，都会让你的世界多一点。',
+			'photo.title' => '拍下眼前的东西',
+			'photo.emptyTitle' => '从一张照片开始',
+			'photo.emptyBody' => '拍一张或从相册选一张，我们会标出照片里的物体。',
+			'photo.camera' => '拍一张',
+			'photo.gallery' => '从相册选',
+			'photo.scanning' => '正在找出照片里的英文…',
+			'photo.noObjects' => '没有找到清楚的物体。换一张照片，或者直接写下来。',
+			'photo.retry' => '再试一次',
+			'photo.retake' => '换一张照片',
+			'photo.addToTimeline' => '加入 {count} 个到 Timeline',
+			'photo.selectedCount' => '已选 {count} 个',
+			'photo.selectionLimit' => '最多选 {count} 个',
+			'photo.scanFailed' => '暂时读不出这张照片，请再试一次。',
+			'photo.addFailed' => '没能加入这些词，请再试一次。',
+			'photo.permissionDenied' => '相机或相册权限没有打开，请到系统设置里开启。',
+			'photo.pickerFailed' => '打不开相机或相册。',
+			'photo.naming' => '正在生成词卡…',
+			'photo.imageUnavailable' => '照片暂时不可用',
+			'readme.title' => '欢迎来到 Named',
+			'readme.intro' => 'Named 把你的日常变成英语。',
+			'readme.photo' => '拍一张照片：标出照片里的物体，选中的词会进入 Timeline。',
+			'readme.talk' => '说一句或写一句：得到自然的英文、解释和例句。',
+			'readme.timeline' => '点开 Timeline 卡片：听发音、看用法，也可以进入 Talk 练习。',
+			'readme.companion' => '在“我”里给小伙伴取名字，它会陪你聊天。',
+			'readme.photoNote' => '照片只用于这次发现，保存在你的账号下。',
+			'readme.start' => '开始使用',
 			'soul.title' => '我',
 			'soul.headline' => '你的世界正在生长。',
 			'soul.subtitle' => '关于你注意到、说出口的事，慢慢留在这里。',
@@ -1398,6 +1442,8 @@ extension on TranslationsZh {
 			'challenge.practiceExercise' => '练习',
 			'challenge.practiceNext' => '下一步',
 			'challenge.practiceRecord' => '录音',
+			_ => null,
+		} ?? switch (path) {
 			'challenge.practiceStop' => '停止',
 			'challenge.practicePlayback' => '回放',
 			'challenge.practiceSkip' => '跳过',
@@ -1415,8 +1461,6 @@ extension on TranslationsZh {
 			'challenge.practiceSentenceHint' => '听整句，再说一遍。',
 			'challenge.practiceDictation' => '听句子，再打出来。',
 			'challenge.practiceCloze' => '填空',
-			_ => null,
-		} ?? switch (path) {
 			'challenge.practiceTranslate' => '译成英文',
 			'challenge.practiceFreePrompt' => '用「{word}」自己写一句话。',
 			'challenge.practiceModel' => '参考：{answer}',

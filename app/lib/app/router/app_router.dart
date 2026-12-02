@@ -11,6 +11,7 @@ import '../../features/challenge/presentation/challenge_practice_page.dart';
 import '../../features/challenge/presentation/challenges_page.dart';
 import '../../features/companion/presentation/companion_page.dart';
 import '../../features/daily/presentation/daily_read_page.dart';
+import '../../features/discover/presentation/photo_discover_page.dart';
 import '../../features/history/presentation/experience_detail_page.dart';
 import '../../features/history/presentation/history_page.dart';
 import '../../features/loading/presentation/loading_page.dart';
@@ -36,6 +37,7 @@ class AppRoutePaths {
   static const timeline = '/';
   static const loading = '/loading';
   static const signIn = '/sign-in';
+  static const photoDiscover = '/discover/photo';
   static const history = '/history';
   static const challenges = '/challenges';
   static const challengeNew = '/challenges/new';
@@ -63,6 +65,7 @@ class AppRouteNames {
   static const timeline = 'timeline';
   static const loading = 'loading';
   static const signIn = 'signIn';
+  static const photoDiscover = 'photoDiscover';
   static const history = 'history';
   static const challenges = 'challenges';
   static const challengeNew = 'challengeNew';
@@ -144,6 +147,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutePaths.history,
         name: AppRouteNames.history,
         builder: (context, state) => const HistoryPage(),
+      ),
+      GoRoute(
+        path: AppRoutePaths.photoDiscover,
+        name: AppRouteNames.photoDiscover,
+        builder: (context, state) => const PhotoDiscoverPage(),
       ),
       GoRoute(
         path: AppRoutePaths.challenges,

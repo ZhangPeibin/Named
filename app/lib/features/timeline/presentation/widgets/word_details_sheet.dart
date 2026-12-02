@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../../core/images/remote_image.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_line_icon.dart';
 import '../../../../core/widgets/app_tag.dart';
@@ -112,6 +113,14 @@ class _WordDetailsSheetState extends State<WordDetailsSheet> {
               ],
             ),
             const SizedBox(height: AppSpacing.s16),
+            if (item.imageUrl != null) ...[
+              SizedBox(
+                width: double.infinity,
+                height: 180,
+                child: RemoteImage(url: item.imageUrl!, fit: BoxFit.cover),
+              ),
+              const SizedBox(height: AppSpacing.s16),
+            ],
             if (item.inputText != null && item.inputText!.trim().isNotEmpty)
               Row(
                 children: [

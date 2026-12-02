@@ -116,16 +116,35 @@
     "linkNotAllowed": "This link is not allowed: ${url}",
     "loadFailed": "Failed to load page"
   },
-  "explore": {
-    "prompt": "What caught your attention today?",
-    "capturePhoto": "Take a photo",
-    "captureTalk": "Talk",
-    "captureWrite": "Write",
-    "comingSoon": "This step is coming next.",
-    "capturePhotoHint": "A small thing you noticed today.",
-    "recentlyLearned": "Recently learned",
-    "learnedEmpty": "Words and expressions you learn will appear here.",
-    "learnedEmptyHint": "Every discovery adds a little to your world."
+  "photo": {
+    "title": "Name what you see",
+    "emptyTitle": "Start with a photo",
+    "emptyBody": "Take a photo or choose one. We will label what is in it.",
+    "camera": "Take a photo",
+    "gallery": "Choose from album",
+    "scanning": "Finding English words…",
+    "noObjects": "No clear objects found. Try another photo or write it instead.",
+    "retry": "Try again",
+    "retake": "Choose another photo",
+    "addToTimeline": "Add {count} to timeline",
+    "selectedCount": "{count} selected",
+    "selectionLimit": "Choose up to {count}",
+    "scanFailed": "Could not read this photo. Try again.",
+    "addFailed": "Could not add these words. Try again.",
+    "permissionDenied": "Camera or photo access is off. Turn it on in system settings.",
+    "pickerFailed": "Could not open the camera or photo library.",
+    "naming": "Naming the words…",
+    "imageUnavailable": "Photo unavailable"
+  },
+  "readme": {
+    "title": "Welcome to Named",
+    "intro": "Named turns your everyday life into English.",
+    "photo": "Take a photo: we label the objects, and the words you pick go to your Timeline.",
+    "talk": "Say or write a sentence: get natural English, an explanation, and examples.",
+    "timeline": "Open a Timeline card: listen, read usage, or start a Talk.",
+    "companion": "Name your companion in Me, and it will chat with you.",
+    "photoNote": "Photos are used for this discovery and stored under your account.",
+    "start": "Start"
   },
   "soul": {
     "title": "Me",

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../core/images/remote_image.dart';
 import '../../../../core/widgets/app_bottom_sheet.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_line_icon.dart';
@@ -70,6 +71,16 @@ class WordNamingCard extends StatelessWidget {
                       )
                     : const SizedBox.shrink(),
               ),
+              if (item.imageUrl != null) ...[
+                const SizedBox(width: AppSpacing.s8),
+                RemoteImage(
+                  key: Key('timeline.word.photo.${item.id}'),
+                  url: item.imageUrl!,
+                  width: 40,
+                  height: 40,
+                  borderRadius: BorderRadius.circular(AppRadius.r8),
+                ),
+              ],
               AppLineIcon(
                 AppLineGlyph.chevronRight,
                 size: 22,

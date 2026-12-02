@@ -24,6 +24,7 @@ import '../../companion/presentation/widgets/companion_card.dart';
 import '../../companion/presentation/widgets/companion_greeting_dialog.dart';
 import '../../companion/presentation/widgets/companion_setup_sheet.dart';
 import '../../companion/providers/companion_providers.dart';
+import '../../discover/domain/discover.dart';
 import '../../progress/providers/progress_providers.dart';
 import '../../words/providers/words_providers.dart';
 import '../domain/timeline_item.dart';
@@ -775,6 +776,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
             sendTooltip: t.send,
             meTooltip: context.t.navigation.me,
             askTooltip: context.t.ask.entryTooltip,
+            photoTooltip: context.t.photo.camera,
             speakTooltip: t.speak,
             stopTooltip: t.stopRecording,
             isSubmitting: _isSubmitting,
@@ -783,6 +785,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
             onSend: _send,
             onOpenMe: () => unawaited(context.pushNamed(AppRouteNames.me)),
             onOpenAsk: () => unawaited(_openAsk()),
+            onOpenPhoto: () => unawaited(_openPhoto()),
             onToggleRecording: () => unawaited(_toggleVoice()),
             onChanged: (_) => setState(() => _error = null),
           ),
@@ -818,6 +821,21 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
       ref.invalidate(timelineControllerProvider);
       ref.invalidate(progressProvider);
     }
+  }
+
+  Future<void> _openPhoto() async {
+    final items = await context.pushNamed<List<Discovery>>(
+      AppRouteNames.photoDiscover,
+    );
+    if (!mounted || items == null || items.isEmpty) {
+      return;
+    }
+    final stickRequest = ++_stickRequest;
+    _stickToBottom = true;
+    ref.read(timelineControllerProvider.notifier).addPhotoDiscoveries(items);
+    ref.invalidate(wordShelfProvider);
+    ref.invalidate(progressProvider);
+    unawaited(_finishStickToBottom(stickRequest));
   }
 
   Future<void> _openWords() async {

@@ -180,6 +180,7 @@ class Discovery {
     required this.sceneAudio,
     required this.needsConfirmation,
     required this.warnings,
+    this.imageUrl,
   });
 
   final String id;
@@ -196,6 +197,7 @@ class Discovery {
   final SceneAudio? sceneAudio;
   final bool needsConfirmation;
   final List<String> warnings;
+  final String? imageUrl;
 
   bool get isReady => status == 'ready';
   bool get isScene => focusKind == 'scene';

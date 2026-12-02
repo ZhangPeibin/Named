@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/providers/app_config_provider.dart';
 import '../../../core/providers/dio_provider.dart';
+import '../../discover/domain/discover.dart';
 import '../../discover/providers/discover_providers.dart';
 import '../../talk/providers/talk_providers.dart';
 import '../data/api/timeline_api.dart';
@@ -119,6 +120,7 @@ class TimelineController extends AsyncNotifier<TimelineState> {
           scene: scene,
           audio: discovery.sceneAudio,
           conversationId: null,
+          imageUrl: discovery.imageUrl,
         );
         _replaceItem(pendingId, item);
         return item;
@@ -141,6 +143,7 @@ class TimelineController extends AsyncNotifier<TimelineState> {
         word: word,
         audio: discovery.audio,
         conversationId: null,
+        imageUrl: discovery.imageUrl,
       );
       _replaceItem(pendingId, item);
       return item;
@@ -148,6 +151,33 @@ class TimelineController extends AsyncNotifier<TimelineState> {
       _removeItem(pendingId);
       rethrow;
     }
+  }
+
+  void addPhotoDiscoveries(List<Discovery> discoveries) {
+    final items = <TimelineItem>[
+      for (final discovery in discoveries)
+        if (discovery.word != null)
+          TimelineWordItem(
+            id: discovery.id,
+            createdAt: DateTime.now(),
+            inputText: discovery.inputText,
+            wordId: discovery.wordId,
+            word: discovery.word,
+            audio: discovery.audio,
+            conversationId: null,
+            imageUrl: discovery.imageUrl,
+          ),
+    ];
+    if (items.isEmpty) {
+      return;
+    }
+    final currentState = state.value;
+    state = AsyncData(
+      TimelineState(
+        items: [...?currentState?.items, ...items],
+        nextCursor: currentState?.nextCursor,
+      ),
+    );
   }
 
   void _replaceItem(String id, TimelineItem item) {

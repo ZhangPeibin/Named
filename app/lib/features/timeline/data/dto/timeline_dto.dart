@@ -16,6 +16,7 @@ class TimelineWordItemDto extends TimelineItemDto {
     required this.word,
     required this.audio,
     required this.conversationId,
+    this.imageUrl,
   });
 
   factory TimelineWordItemDto.fromJson(Map<String, dynamic> json) {
@@ -33,6 +34,7 @@ class TimelineWordItemDto extends TimelineItemDto {
           ? WordAudioDto.fromJson(rawAudio)
           : null,
       conversationId: json['conversation_id'] as String?,
+      imageUrl: json['image_url'] as String?,
     );
   }
 
@@ -43,6 +45,7 @@ class TimelineWordItemDto extends TimelineItemDto {
   final DiscoveredWordDto? word;
   final WordAudioDto? audio;
   final String? conversationId;
+  final String? imageUrl;
 
   @override
   TimelineItem toDomain() {
@@ -54,6 +57,7 @@ class TimelineWordItemDto extends TimelineItemDto {
       word: word?.toDomain(),
       audio: audio?.toDomain(),
       conversationId: conversationId,
+      imageUrl: imageUrl,
     );
   }
 }
@@ -67,6 +71,7 @@ class TimelineSceneItemDto extends TimelineItemDto {
     required this.scene,
     required this.audio,
     required this.conversationId,
+    this.imageUrl,
   });
 
   factory TimelineSceneItemDto.fromJson(Map<String, dynamic> json) {
@@ -84,6 +89,7 @@ class TimelineSceneItemDto extends TimelineItemDto {
           ? SceneAudioDto.fromJson(rawAudio)
           : null,
       conversationId: json['conversation_id'] as String?,
+      imageUrl: json['image_url'] as String?,
     );
   }
 
@@ -94,6 +100,7 @@ class TimelineSceneItemDto extends TimelineItemDto {
   final ScenePayloadDto? scene;
   final SceneAudioDto? audio;
   final String? conversationId;
+  final String? imageUrl;
 
   @override
   TimelineItem toDomain() {
@@ -109,6 +116,7 @@ class TimelineSceneItemDto extends TimelineItemDto {
       scene: scene.toDomain(),
       audio: audio?.toDomain(),
       conversationId: conversationId,
+      imageUrl: imageUrl,
     );
   }
 }

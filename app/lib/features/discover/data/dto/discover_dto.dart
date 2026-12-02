@@ -407,6 +407,7 @@ class DiscoverDto {
     this.sceneAudio,
     required this.needsConfirmation,
     required this.warnings,
+    this.imageUrl,
   });
 
   factory DiscoverDto.fromJson(Map<String, dynamic> json) {
@@ -442,6 +443,7 @@ class DiscoverDto {
       warnings: (json['warnings'] as List<dynamic>? ?? const [])
           .whereType<String>()
           .toList(),
+      imageUrl: json['image_url'] as String?,
     );
   }
 
@@ -459,6 +461,27 @@ class DiscoverDto {
   final SceneAudioDto? sceneAudio;
   final bool needsConfirmation;
   final List<String> warnings;
+  final String? imageUrl;
+
+  DiscoverDto copyWith({String? id}) {
+    return DiscoverDto(
+      id: id ?? this.id,
+      inputText: inputText,
+      context: context,
+      inputLanguage: inputLanguage,
+      status: status,
+      focusKind: focusKind,
+      wordId: wordId,
+      candidates: candidates,
+      word: word,
+      scene: scene,
+      audio: audio,
+      sceneAudio: sceneAudio,
+      needsConfirmation: needsConfirmation,
+      warnings: warnings,
+      imageUrl: imageUrl,
+    );
+  }
 
   Discovery toDomain() {
     return Discovery(
@@ -476,6 +499,7 @@ class DiscoverDto {
       sceneAudio: sceneAudio?.toDomain(),
       needsConfirmation: needsConfirmation,
       warnings: warnings,
+      imageUrl: imageUrl,
     );
   }
 }

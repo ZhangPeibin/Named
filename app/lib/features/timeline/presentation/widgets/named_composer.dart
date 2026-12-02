@@ -14,6 +14,7 @@ class NamedComposer extends StatelessWidget {
     required this.sendTooltip,
     required this.meTooltip,
     required this.askTooltip,
+    required this.photoTooltip,
     required this.speakTooltip,
     required this.stopTooltip,
     required this.isSubmitting,
@@ -22,6 +23,7 @@ class NamedComposer extends StatelessWidget {
     required this.onSend,
     required this.onOpenMe,
     required this.onOpenAsk,
+    required this.onOpenPhoto,
     required this.onToggleRecording,
     required this.onChanged,
   });
@@ -31,6 +33,7 @@ class NamedComposer extends StatelessWidget {
   final String sendTooltip;
   final String meTooltip;
   final String askTooltip;
+  final String photoTooltip;
   final String speakTooltip;
   final String stopTooltip;
   final bool isSubmitting;
@@ -39,6 +42,7 @@ class NamedComposer extends StatelessWidget {
   final VoidCallback onSend;
   final VoidCallback onOpenMe;
   final VoidCallback onOpenAsk;
+  final VoidCallback onOpenPhoto;
   final VoidCallback onToggleRecording;
   final ValueChanged<String> onChanged;
 
@@ -111,24 +115,38 @@ class NamedComposer extends StatelessWidget {
                       ),
                     ),
                     SizedBox.square(
-                      dimension: 38,
+                      dimension: 36,
                       child: IconButton(
                         key: const Key('timeline.ask'),
                         onPressed: onOpenAsk,
                         tooltip: askTooltip,
                         style: IconButton.styleFrom(
                           foregroundColor: ContentAccents.ask(context),
-                          minimumSize: const Size.square(38),
-                          maximumSize: const Size.square(38),
+                          minimumSize: const Size.square(36),
+                          maximumSize: const Size.square(36),
                           padding: EdgeInsets.zero,
                         ),
                         icon: const AppLineIcon(AppLineGlyph.chat, size: 18),
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.s2),
                     SizedBox.square(
-                      dimension: 38,
-                      child: IconButton.filledTonal(
+                      dimension: 36,
+                      child: IconButton(
+                        key: const Key('timeline.camera'),
+                        onPressed: isSubmitting ? null : onOpenPhoto,
+                        tooltip: photoTooltip,
+                        style: IconButton.styleFrom(
+                          foregroundColor: palette.primary,
+                          minimumSize: const Size.square(36),
+                          maximumSize: const Size.square(36),
+                          padding: EdgeInsets.zero,
+                        ),
+                        icon: const AppLineIcon(AppLineGlyph.camera, size: 19),
+                      ),
+                    ),
+                    SizedBox.square(
+                      dimension: 36,
+                      child: IconButton(
                         key: const Key('timeline.voice'),
                         onPressed: isSubmitting || isTranscribing
                             ? null
@@ -137,12 +155,14 @@ class NamedComposer extends StatelessWidget {
                         style: IconButton.styleFrom(
                           backgroundColor: isRecording
                               ? palette.accent
-                              : palette.surfaceMuted,
+                              : Colors.transparent,
                           foregroundColor: isRecording
                               ? palette.onPrimary
                               : palette.primary,
-                          minimumSize: const Size.square(38),
-                          maximumSize: const Size.square(38),
+                          disabledBackgroundColor: Colors.transparent,
+                          disabledForegroundColor: palette.muted,
+                          minimumSize: const Size.square(36),
+                          maximumSize: const Size.square(36),
                           padding: EdgeInsets.zero,
                         ),
                         icon: isTranscribing
@@ -164,25 +184,24 @@ class NamedComposer extends StatelessWidget {
                               ),
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.s2),
                     ValueListenableBuilder<TextEditingValue>(
                       valueListenable: controller,
                       builder: (context, value, child) {
                         final enabled =
                             value.text.trim().isNotEmpty && !isSubmitting;
                         return SizedBox.square(
-                          dimension: 38,
-                          child: IconButton.filled(
+                          dimension: 36,
+                          child: IconButton(
                             key: const Key('timeline.send'),
                             onPressed: enabled ? onSend : null,
                             tooltip: sendTooltip,
                             style: IconButton.styleFrom(
-                              backgroundColor: palette.primary,
-                              foregroundColor: palette.onPrimary,
-                              disabledBackgroundColor: palette.surfaceMuted,
+                              backgroundColor: Colors.transparent,
+                              foregroundColor: palette.primary,
+                              disabledBackgroundColor: Colors.transparent,
                               disabledForegroundColor: palette.muted,
-                              minimumSize: const Size.square(38),
-                              maximumSize: const Size.square(38),
+                              minimumSize: const Size.square(36),
+                              maximumSize: const Size.square(36),
                               padding: EdgeInsets.zero,
                             ),
                             icon: isSubmitting
@@ -190,14 +209,14 @@ class NamedComposer extends StatelessWidget {
                                     dimension: 16,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
-                                      color: palette.onPrimary,
+                                      color: palette.primary,
                                     ),
                                   )
                                 : AppLineIcon(
                                     AppLineGlyph.arrowUp,
                                     size: 18,
                                     color: enabled
-                                        ? palette.onPrimary
+                                        ? palette.primary
                                         : palette.muted,
                                   ),
                           ),

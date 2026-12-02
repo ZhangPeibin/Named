@@ -26,6 +26,7 @@ class TimelineWordItem extends TimelineItem {
     required this.word,
     required this.audio,
     required this.conversationId,
+    this.imageUrl,
   });
 
   final String id;
@@ -34,6 +35,7 @@ class TimelineWordItem extends TimelineItem {
   final DiscoveredWord? word;
   final WordAudio? audio;
   final String? conversationId;
+  final String? imageUrl;
 
   TimelineWordItem copyWith({String? conversationId}) {
     return TimelineWordItem(
@@ -44,6 +46,7 @@ class TimelineWordItem extends TimelineItem {
       word: word,
       audio: audio,
       conversationId: conversationId ?? this.conversationId,
+      imageUrl: imageUrl,
     );
   }
 }
@@ -57,6 +60,7 @@ class TimelineSceneItem extends TimelineItem {
     required this.scene,
     required this.audio,
     required this.conversationId,
+    this.imageUrl,
   });
 
   final String id;
@@ -65,6 +69,7 @@ class TimelineSceneItem extends TimelineItem {
   final ScenePayload scene;
   final SceneAudio? audio;
   final String? conversationId;
+  final String? imageUrl;
 
   TimelineSceneItem copyWith({String? conversationId}) {
     return TimelineSceneItem(
@@ -75,6 +80,7 @@ class TimelineSceneItem extends TimelineItem {
       scene: scene,
       audio: audio,
       conversationId: conversationId ?? this.conversationId,
+      imageUrl: imageUrl,
     );
   }
 }
