@@ -26,6 +26,7 @@ from talk.schemas import (
     EndConversationOut,
     HelpRequest,
     HelpResponse,
+    MessageAudioPlaylistOut,
     MessageCreate,
     MessageOut,
     TurnOut,
@@ -35,6 +36,7 @@ from talk.service import (
     end_conversation,
     get_conversation,
     get_message_audio,
+    get_message_audio_playlist,
     help_expression,
     open_conversation,
     send_message,
@@ -247,6 +249,28 @@ async def message_audio(
         )
         await session.commit()
     return audio
+
+
+@router.get(
+    "/{conversation_id}/messages/{message_id}/audio/playlist",
+    response_model=MessageAudioPlaylistOut,
+)
+async def message_audio_playlist(
+    conversation_id: str,
+    message_id: str,
+    current: CurrentAuthDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    speech_service: SpeechAudioServiceDep,
+) -> MessageAudioPlaylistOut:
+    return await get_message_audio_playlist(
+        session,
+        current.account.id,
+        conversation_id,
+        message_id,
+        speech_service,
+        settings,
+    )
 
 
 @router.post("/{conversation_id}/end", response_model=EndConversationOut)

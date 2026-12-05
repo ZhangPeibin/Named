@@ -24,6 +24,7 @@ from models import (
     ConversationMessage,
     Discovery,
     MessageAnnotation,
+    MessageAudioChunk,
     MessageCorrection,
     SoulProfile,
     Word,
@@ -39,6 +40,7 @@ from talk.agent import (
     TalkStreamAgent,
 )
 from talk.agent import SPEC as TALK_SPEC
+from talk.audio import create_message_audio_chunks
 from talk.errors import record_error_profile
 from talk.schemas import (
     AnnotationOut,
@@ -49,6 +51,8 @@ from talk.schemas import (
     EndConversationOut,
     HelpRequest,
     HelpResponse,
+    MessageAudioChunkOut,
+    MessageAudioPlaylistOut,
     MessageCreate,
     MessageOut,
     TalkResponse,
@@ -322,6 +326,70 @@ async def get_message_audio(
     if settings.talk_async_audio_enabled:
         return SpeechAudioOut(status="pending"), message.text
     return SpeechAudioOut(status="unavailable"), message.text
+
+
+async def get_message_audio_playlist(
+    session: AsyncSession,
+    account_id: str,
+    conversation_id: str,
+    message_id: str,
+    speech_service: SpeechAudioService,
+    settings: Settings,
+) -> MessageAudioPlaylistOut:
+    await _get_conversation(session, account_id, conversation_id)
+    message = await session.scalar(
+        select(ConversationMessage).where(
+            ConversationMessage.id == message_id,
+            ConversationMessage.conversation_id == conversation_id,
+            ConversationMessage.role == "assistant",
+        )
+    )
+    if message is None:
+        raise ApiError("Message not found.", status_code=404, code="message_not_found")
+
+    chunks = list(
+        await session.scalars(
+            select(MessageAudioChunk)
+            .where(MessageAudioChunk.message_id == message_id)
+            .order_by(MessageAudioChunk.sequence)
+        )
+    )
+    if not chunks:
+        if message.audio_key and await speech_service.store.exists(message.audio_key):
+            return MessageAudioPlaylistOut(
+                message_id=message_id,
+                chunks=[
+                    MessageAudioChunkOut(
+                        sequence=0,
+                        text=message.text,
+                        audio=SpeechAudioOut(
+                            url=speech_service.url_for_key(message.audio_key),
+                            status="ready",
+                        ),
+                    )
+                ],
+            )
+        return MessageAudioPlaylistOut(message_id=message_id, chunks=[])
+
+    output: list[MessageAudioChunkOut] = []
+    for chunk in chunks:
+        if chunk.audio_key and await speech_service.store.exists(chunk.audio_key):
+            audio = SpeechAudioOut(
+                url=speech_service.url_for_key(chunk.audio_key),
+                status="ready",
+            )
+        elif chunk.status == "unavailable":
+            audio = SpeechAudioOut(status="unavailable")
+        else:
+            audio = SpeechAudioOut(status="pending")
+        output.append(
+            MessageAudioChunkOut(
+                sequence=chunk.sequence,
+                text=chunk.text,
+                audio=audio,
+            )
+        )
+    return MessageAudioPlaylistOut(message_id=message_id, chunks=output)
 
 
 async def _conversation_title(
@@ -669,6 +737,14 @@ async def _complete_turn(
             )
         )
 
+    sentence_chunks: list[MessageAudioChunk] = []
+    if settings.talk_sentence_audio_enabled:
+        sentence_chunks = await create_message_audio_chunks(
+            session,
+            assistant,
+            response.reply,
+        )
+
     try:
         async with session.begin_nested():
             await record_error_profile(session, account_id, response.corrections)
@@ -701,6 +777,19 @@ async def _complete_turn(
 
     await session.commit()
     await session.refresh(assistant)
+
+    if sentence_chunks:
+        from jobs.queue import enqueue_job
+
+        for chunk in sentence_chunks:
+            await enqueue_job(
+                session,
+                "tts.sentence",
+                account_id=account_id,
+                payload={"chunk_id": chunk.id},
+                idempotency_key=f"tts.chunk:{chunk.id}",
+            )
+        await session.commit()
 
     renamed_name = None
     if response.companion_name:

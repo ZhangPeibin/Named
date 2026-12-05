@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     ai_agent_retry_backoff_seconds: float = 0.5
     memory_timeline_enabled: bool = False
     talk_async_audio_enabled: bool = False
+    talk_sentence_audio_enabled: bool = False
     deepseek_api_key: str | None = None
     openai_api_key: str | None = None
 
