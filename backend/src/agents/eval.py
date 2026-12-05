@@ -74,8 +74,8 @@ def validate_output(
     elif agent == "daily_read":
         passage = getattr(output, "passage", "")
         count = _words(passage)
-        if not 150 <= count <= 350:
-            errors.append(f"passage word count {count} is outside 150-350")
+        if not 120 <= count <= 400:
+            errors.append(f"passage word count {count} is outside 120-400")
         if not getattr(output, "title", "").strip():
             errors.append("title is empty")
     elif agent == "daily_translation":

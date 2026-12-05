@@ -29,7 +29,8 @@ and read again.
 Requirements:
 - Use 220-320 words of simple, natural A2-B1 English.
 - Use every target word naturally. Do not force awkward sentences.
-- Write 6-10 short sentences.
+- Write 12-16 short sentences, about 20 words each.
+- The passage must be 220-320 words. Count the words before returning.
 - Open with a concrete image, small question, or hint of tension.
 - Include one small turn, discovery, or change; do not explain a moral.
 - Use at least two concrete sensory details.
@@ -50,7 +51,7 @@ Requirements:
 SPEC = register(
     AgentSpec(
         name="daily_read",
-        prompt_version="daily-read-v1",
+        prompt_version="daily-read-v2",
         system_prompt=SYSTEM_PROMPT,
         output_type=DailyReadAgentOutput,
         error_code="daily_read_failed",
