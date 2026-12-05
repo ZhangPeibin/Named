@@ -3,7 +3,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from clock import utcnow
 from errors import ApiError
-from memory.service import bump_context_version, memory_key
+from memory.facts import delete_about_item, resolve_about_item, update_about_item
+from memory.service import bump_context_version
 from models import MemoryItem, SoulProfile
 from soul.schemas import InitialSoul, SoulItemCreate, SoulItemUpdate, SoulUpdate
 
@@ -52,21 +53,13 @@ async def bind_initial_soul(
     for raw_interest in initial_soul.interests:
         interest = raw_interest.strip()
         if interest:
-            session.add(
-                MemoryItem(
-                    account_id=account_id,
-                    scope="about",
-                    kind="interest",
-                    text=interest,
-                    canonical_key=memory_key("interest", interest),
-                    source_type="onboarding",
-                    source_id="onboarding",
-                    confidence=0.9,
-                    importance=0.6,
-                    mention_count=1,
-                    status="active",
-                    valid_from=utcnow(),
-                )
+            await resolve_about_item(
+                session,
+                account_id,
+                kind="interest",
+                text=interest,
+                source_type="onboarding",
+                source_id="onboarding",
             )
     await session.flush()
     return profile
@@ -106,21 +99,14 @@ async def create_item(
     payload: SoulItemCreate,
 ) -> MemoryItem:
     await get_profile(session, account_id)
-    item = MemoryItem(
-        account_id=account_id,
-        scope="about",
+    item = await resolve_about_item(
+        session,
+        account_id,
         kind=payload.kind,
         text=payload.text,
-        canonical_key=memory_key(payload.kind, payload.text),
         source_type="user_edit",
         source_id="user_edit",
-        confidence=0.9,
-        importance=0.6,
-        mention_count=1,
-        status="active",
-        valid_from=utcnow(),
     )
-    session.add(item)
     await bump_context_version(session, account_id)
     await session.commit()
     await session.refresh(item)
@@ -149,18 +135,19 @@ async def update_item(
 ) -> MemoryItem:
     item = await _get_item(session, account_id, item_id)
     fields = payload.model_fields_set
+    kind = item.kind
+    text = item.text
 
     if "kind" in fields:
         if payload.kind is None:
             raise ApiError("kind is required.", code="kind_required")
-        item.kind = payload.kind
+        kind = payload.kind
     if "text" in fields:
         if payload.text is None:
             raise ApiError("text is required.", code="text_required")
-        item.text = payload.text
+        text = payload.text
 
-    item.canonical_key = memory_key(item.kind, item.text)
-    item.updated_at = utcnow()
+    item = await update_about_item(session, item, kind=kind, text=text)
     await bump_context_version(session, account_id)
     await session.commit()
     await session.refresh(item)
@@ -169,6 +156,6 @@ async def update_item(
 
 async def delete_item(session: AsyncSession, account_id: str, item_id: str) -> None:
     item = await _get_item(session, account_id, item_id)
-    item.deleted_at = utcnow()
+    await delete_about_item(session, item)
     await bump_context_version(session, account_id)
     await session.commit()

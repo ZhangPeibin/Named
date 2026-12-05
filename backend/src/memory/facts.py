@@ -609,6 +609,127 @@ async def resolve_fact(
     return FactResolution(row, "replaced", "explicit_update")
 
 
+def _about_key(kind: str, text: str) -> str:
+    return hashlib.sha256(f"{kind}:{_normalized(text)}".encode()).hexdigest()
+
+
+async def resolve_about_item(
+    session: AsyncSession,
+    account_id: str,
+    *,
+    kind: str,
+    text: str,
+    source_type: str,
+    source_id: str,
+    now: datetime | None = None,
+    confidence: float = 0.9,
+    importance: float = 0.6,
+) -> MemoryItem:
+    current_time = now or utcnow()
+    clean = " ".join(text.split())[:500]
+    if not clean:
+        raise FactRejected("empty_about_text")
+    key = _about_key(kind, clean)
+    row = await session.scalar(
+        select(MemoryItem).where(
+            MemoryItem.account_id == account_id,
+            MemoryItem.scope == "about",
+            MemoryItem.kind == kind,
+            MemoryItem.canonical_key == key,
+            MemoryItem.deleted_at.is_(None),
+        )
+    )
+    if row is not None:
+        row.text = clean
+        row.source_type = source_type
+        row.source_id = source_id
+        row.confidence = max(row.confidence, confidence)
+        row.importance = max(row.importance, importance)
+        row.mention_count += 1
+        row.last_seen_at = current_time
+        row.status = "active"
+        row.valid_from = row.valid_from or current_time
+        row.subject_type = "learner"
+        row.subject_key = "learner"
+        row.subject_label = "learner"
+        row.predicate = f"about:{kind}"
+        row.value = clean
+        row.time_precision = "unknown"
+        row.recorded_at = row.recorded_at or current_time
+        row.evidence = clean
+        row.source_authority = 1.0
+        row.relation_confidence = 1.0
+        await session.flush()
+        return row
+
+    row = MemoryItem(
+        account_id=account_id,
+        scope="about",
+        kind=kind,
+        text=clean,
+        canonical_key=key,
+        source_type=source_type,
+        source_id=source_id,
+        confidence=confidence,
+        importance=importance,
+        mention_count=1,
+        first_seen_at=current_time,
+        last_seen_at=current_time,
+        status="active",
+        subject_type="learner",
+        subject_key="learner",
+        subject_label="learner",
+        predicate=f"about:{kind}",
+        value=clean,
+        time_precision="unknown",
+        recorded_at=current_time,
+        evidence=clean,
+        source_authority=1.0,
+        relation_confidence=1.0,
+        valid_from=current_time,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def update_about_item(
+    session: AsyncSession,
+    item: MemoryItem,
+    *,
+    kind: str,
+    text: str,
+    now: datetime | None = None,
+) -> MemoryItem:
+    current_time = now or utcnow()
+    clean = " ".join(text.split())[:500]
+    if not clean:
+        raise FactRejected("empty_about_text")
+    item.kind = kind
+    item.text = clean
+    item.canonical_key = _about_key(kind, clean)
+    item.updated_at = current_time
+    item.subject_type = "learner"
+    item.subject_key = "learner"
+    item.subject_label = "learner"
+    item.predicate = f"about:{kind}"
+    item.value = clean
+    item.time_precision = "unknown"
+    item.evidence = clean
+    await session.flush()
+    return item
+
+
+async def delete_about_item(
+    session: AsyncSession,
+    item: MemoryItem,
+    *,
+    now: datetime | None = None,
+) -> None:
+    item.deleted_at = now or utcnow()
+    await session.flush()
+
+
 async def get_current_facts(
     session: AsyncSession,
     account_id: str,

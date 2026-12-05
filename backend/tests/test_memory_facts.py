@@ -10,13 +10,16 @@ from memory.facts import (
     FactCandidate,
     FactRejected,
     decide_reply_mode,
+    delete_about_item,
     format_current_fact,
     format_facts_context,
     format_history_fact,
     get_current_facts,
     get_relevant_history,
     normalize_subject,
+    resolve_about_item,
     resolve_fact,
+    update_about_item,
 )
 from memory.ingest import extract_and_record_turn
 from models import Base
@@ -400,3 +403,46 @@ async def test_ingest_turn_records_once(session_factory, monkeypatch) -> None:
             now=datetime(2025, 2, 1),
         )
         assert [row.value for row in current] == ["Shenzhen"]
+
+
+async def test_about_items_go_through_resolver(session) -> None:
+    item = await resolve_about_item(
+        session,
+        ACCOUNT,
+        kind="interest",
+        text="gardening",
+        source_type="onboarding",
+        source_id="onboarding",
+    )
+    assert item.scope == "about"
+    assert item.kind == "interest"
+    assert item.text == "gardening"
+    assert item.subject_key == "learner"
+    assert item.predicate == "about:interest"
+    assert item.value == "gardening"
+    assert item.evidence == "gardening"
+
+    same = await resolve_about_item(
+        session,
+        ACCOUNT,
+        kind="interest",
+        text="gardening",
+        source_type="user_edit",
+        source_id="user_edit",
+    )
+    assert same.id == item.id
+    assert same.mention_count == 2
+
+    updated = await update_about_item(
+        session,
+        item,
+        kind="preference",
+        text="quiet mornings",
+    )
+    assert updated.kind == "preference"
+    assert updated.text == "quiet mornings"
+    assert updated.predicate == "about:preference"
+    assert updated.value == "quiet mornings"
+
+    await delete_about_item(session, updated)
+    assert updated.deleted_at is not None
