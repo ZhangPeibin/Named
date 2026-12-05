@@ -18,7 +18,7 @@ final dailyRepositoryProvider = Provider<DailyRepository>((ref) {
   return DailyRepository(ref.watch(dailyApiProvider));
 });
 
-final dailyReadProvider = FutureProvider.autoDispose
+final dailyReadProvider = StreamProvider.autoDispose
     .family<DailyRead, DateTime?>((ref, date) {
-      return ref.watch(dailyRepositoryProvider).fetchToday(date: date);
+      return ref.watch(dailyRepositoryProvider).streamToday(date: date);
     });

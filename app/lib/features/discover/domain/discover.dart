@@ -202,3 +202,25 @@ class Discovery {
   bool get isReady => status == 'ready';
   bool get isScene => focusKind == 'scene';
 }
+
+class DiscoveryStreamEvent {
+  const DiscoveryStreamEvent({
+    required this.type,
+    this.kind,
+    this.labelEn,
+    this.labelZh,
+    this.confidence,
+    this.discovery,
+    this.code,
+    this.message,
+  });
+
+  final String type;
+  final String? kind;
+  final String? labelEn;
+  final String? labelZh;
+  final double? confidence;
+  final Discovery? discovery;
+  final String? code;
+  final String? message;
+}

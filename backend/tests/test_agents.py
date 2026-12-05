@@ -2,6 +2,7 @@ import importlib
 import logging
 
 import pytest
+from pydantic import BaseModel
 from pydantic_ai.models.test import TestModel
 
 from agents import AgentFailed, AgentSpec, AgentTimeout, agent_api_error, all_specs
@@ -16,6 +17,9 @@ AGENT_MODULES = [
     "discovery.word_lookup_agent",
     "discovery.word_card_agent",
     "discovery.photo_agent",
+    "memory.agent",
+    "daily.agent",
+    "daily.translation_agent",
     "sentence.agent",
     "talk.agent",
     "experience.agent",
@@ -29,6 +33,9 @@ EXPECTED_AGENTS = {
     "word_lookup",
     "word_card",
     "photo_scan",
+    "memory_extractor",
+    "daily_read",
+    "daily_translation",
     "sentence",
     "talk",
     "help",
@@ -185,3 +192,27 @@ async def test_spec_max_attempts_overrides_runtime_default() -> None:
         await runtime.run(make_spec(max_attempts=1), "hello")
 
     assert len(agent.calls) == 1
+
+
+class StreamOutput(BaseModel):
+    reply: str
+
+
+@pytest.mark.asyncio
+async def test_runtime_streams_reply_deltas() -> None:
+    runtime = AgentRuntime(TestModel(), None, Settings(auth_secret="test-secret"))
+    spec = AgentSpec(
+        name="stream-test",
+        prompt_version="stream-test-v1",
+        system_prompt="Return a reply.",
+        output_type=StreamOutput,
+    )
+    deltas: list[str] = []
+
+    async def on_delta(text: str) -> None:
+        deltas.append(text)
+
+    output = await runtime.stream(spec, "hello", on_delta=on_delta)
+
+    assert output.reply
+    assert "".join(deltas) == output.reply

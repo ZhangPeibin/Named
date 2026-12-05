@@ -11,10 +11,14 @@ class TimelinePendingItem extends TimelineItem {
     required this.id,
     required this.inputText,
     required super.createdAt,
+    this.label,
+    this.kind,
   });
 
   final String id;
   final String inputText;
+  final String? label;
+  final String? kind;
 }
 
 class TimelineWordItem extends TimelineItem {

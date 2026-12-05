@@ -1,5 +1,9 @@
+import asyncio
 import logging
 import re
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,14 +24,23 @@ from models import (
     ConversationMessage,
     Discovery,
     MessageAnnotation,
+    MessageAudioChunk,
     MessageCorrection,
     SoulProfile,
     Word,
     WordContent,
     WordProgress,
 )
-from talk.agent import HELP_SPEC, OPENER_SPEC, HelpAgent, OpenerAgent, TalkAgent
+from talk.agent import (
+    HELP_SPEC,
+    OPENER_SPEC,
+    HelpAgent,
+    OpenerAgent,
+    TalkAgent,
+    TalkStreamAgent,
+)
 from talk.agent import SPEC as TALK_SPEC
+from talk.audio import create_message_audio_chunks
 from talk.errors import record_error_profile
 from talk.schemas import (
     AnnotationOut,
@@ -38,14 +51,28 @@ from talk.schemas import (
     EndConversationOut,
     HelpRequest,
     HelpResponse,
+    MessageAudioChunkOut,
+    MessageAudioPlaylistOut,
     MessageCreate,
     MessageOut,
+    TalkResponse,
     TurnOut,
 )
 from tts.schemas import SpeechAudioOut
 from tts.service import SpeechAudioService
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class _PreparedTurn:
+    conversation: Conversation
+    user_message: ConversationMessage
+    native_language: str
+    focus_context: str
+    learner_context: str
+    history: list[dict[str, str]]
+    companion_context: str
 
 
 async def _get_conversation(
@@ -248,11 +275,14 @@ async def _message_out(
     )
 
     audio = None
-    if message.role == "assistant" and message.audio_key:
-        audio = SpeechAudioOut(
-            url=f"{settings.media_url_prefix.rstrip('/')}/{message.audio_key}",
-            status="ready",
-        )
+    if message.role == "assistant":
+        if message.audio_key:
+            audio = SpeechAudioOut(
+                url=f"{settings.media_url_prefix.rstrip('/')}/{message.audio_key}",
+                status="ready",
+            )
+        elif settings.talk_async_audio_enabled:
+            audio = SpeechAudioOut(status="pending")
 
     return MessageOut(
         id=message.id,
@@ -268,6 +298,98 @@ async def _message_out(
         annotations=[AnnotationOut.model_validate(row) for row in annotations],
         created_at=message.created_at,
     )
+
+
+async def get_message_audio(
+    session: AsyncSession,
+    account_id: str,
+    conversation_id: str,
+    message_id: str,
+    speech_service: SpeechAudioService,
+    settings: Settings,
+) -> tuple[SpeechAudioOut, str]:
+    await _get_conversation(session, account_id, conversation_id)
+    message = await session.scalar(
+        select(ConversationMessage).where(
+            ConversationMessage.id == message_id,
+            ConversationMessage.conversation_id == conversation_id,
+            ConversationMessage.role == "assistant",
+        )
+    )
+    if message is None:
+        raise ApiError("Message not found.", status_code=404, code="message_not_found")
+    if message.audio_key and await speech_service.store.exists(message.audio_key):
+        return (
+            SpeechAudioOut(url=speech_service.url_for_key(message.audio_key), status="ready"),
+            message.text,
+        )
+    if settings.talk_async_audio_enabled:
+        return SpeechAudioOut(status="pending"), message.text
+    return SpeechAudioOut(status="unavailable"), message.text
+
+
+async def get_message_audio_playlist(
+    session: AsyncSession,
+    account_id: str,
+    conversation_id: str,
+    message_id: str,
+    speech_service: SpeechAudioService,
+    settings: Settings,
+) -> MessageAudioPlaylistOut:
+    await _get_conversation(session, account_id, conversation_id)
+    message = await session.scalar(
+        select(ConversationMessage).where(
+            ConversationMessage.id == message_id,
+            ConversationMessage.conversation_id == conversation_id,
+            ConversationMessage.role == "assistant",
+        )
+    )
+    if message is None:
+        raise ApiError("Message not found.", status_code=404, code="message_not_found")
+
+    chunks = list(
+        await session.scalars(
+            select(MessageAudioChunk)
+            .where(MessageAudioChunk.message_id == message_id)
+            .order_by(MessageAudioChunk.sequence)
+        )
+    )
+    if not chunks:
+        if message.audio_key and await speech_service.store.exists(message.audio_key):
+            return MessageAudioPlaylistOut(
+                message_id=message_id,
+                chunks=[
+                    MessageAudioChunkOut(
+                        sequence=0,
+                        text=message.text,
+                        audio=SpeechAudioOut(
+                            url=speech_service.url_for_key(message.audio_key),
+                            status="ready",
+                        ),
+                    )
+                ],
+            )
+        return MessageAudioPlaylistOut(message_id=message_id, chunks=[])
+
+    output: list[MessageAudioChunkOut] = []
+    for chunk in chunks:
+        if chunk.audio_key and await speech_service.store.exists(chunk.audio_key):
+            audio = SpeechAudioOut(
+                url=speech_service.url_for_key(chunk.audio_key),
+                status="ready",
+            )
+        elif chunk.status == "unavailable":
+            audio = SpeechAudioOut(status="unavailable")
+        else:
+            audio = SpeechAudioOut(status="pending")
+        output.append(
+            MessageAudioChunkOut(
+                sequence=chunk.sequence,
+                text=chunk.text,
+                audio=audio,
+            )
+        )
+    return MessageAudioPlaylistOut(message_id=message_id, chunks=output)
 
 
 async def _conversation_title(
@@ -433,9 +555,15 @@ async def open_conversation(
     )
     session.add(assistant)
     await session.flush()
-    _, audio_key = await speech_service.synthesize(session, response.reply)
-    if audio_key is not None:
-        assistant.audio_key = audio_key
+    if settings.talk_async_audio_enabled:
+        cached = await speech_service.cached(session, response.reply)
+        if cached is not None:
+            _, audio_key = cached
+            assistant.audio_key = audio_key
+    else:
+        _, audio_key = await speech_service.synthesize(session, response.reply)
+        if audio_key is not None:
+            assistant.audio_key = audio_key
     await session.commit()
     await session.refresh(assistant)
     return await _message_out(session, assistant, settings)
@@ -464,15 +592,13 @@ async def _next_sequence(session: AsyncSession, conversation_id: str) -> int:
     return (current or 0) + 1
 
 
-async def send_message(
+async def _prepare_turn(
     session: AsyncSession,
     account_id: str,
     conversation_id: str,
     payload: MessageCreate,
-    agent: TalkAgent,
-    speech_service: SpeechAudioService,
     settings: Settings,
-) -> TurnOut:
+) -> tuple[_PreparedTurn | None, TurnOut | None]:
     conversation = await _get_conversation(session, account_id, conversation_id)
     if conversation.status != "active":
         raise ApiError("Conversation has ended.", status_code=409, code="conversation_ended")
@@ -517,9 +643,12 @@ async def send_message(
             )
         )
         if assistant is not None:
-            return TurnOut(
-                user_message=await _message_out(session, user_message, settings),
-                assistant_message=await _message_out(session, assistant, settings),
+            return (
+                None,
+                TurnOut(
+                    user_message=await _message_out(session, user_message, settings),
+                    assistant_message=await _message_out(session, assistant, settings),
+                ),
             )
 
     native_language = await _native_language(session, account_id)
@@ -534,25 +663,31 @@ async def send_message(
     )
     history = await _history(session, conversation_id, before_sequence=user_message.sequence)
     companion_context = format_companion_context(await get_companion(session, account_id))
-
-    try:
-        response = await agent.respond(
+    return (
+        _PreparedTurn(
+            conversation=conversation,
+            user_message=user_message,
             native_language=native_language,
             focus_context=focus_context,
             learner_context=learner_context,
-            companion_context=companion_context,
             history=history,
-            user_text=user_message.text,
-        )
-    except AINotConfigured as exc:
-        raise ApiError(
-            "AI provider is not configured.",
-            status_code=503,
-            code="ai_not_configured",
-        ) from exc
-    except AgentFailed as exc:
-        raise agent_api_error(exc, TALK_SPEC) from exc
+            companion_context=companion_context,
+        ),
+        None,
+    )
 
+
+async def _complete_turn(
+    session: AsyncSession,
+    account_id: str,
+    conversation_id: str,
+    prepared: _PreparedTurn,
+    response: TalkResponse,
+    speech_service: SpeechAudioService,
+    settings: Settings,
+) -> TurnOut:
+    user_message = prepared.user_message
+    native_language = prepared.native_language
     native_text = (response.native_reply or "").strip() or None
     if native_language.lower().startswith("en"):
         native_text = None
@@ -602,15 +737,29 @@ async def send_message(
             )
         )
 
+    sentence_chunks: list[MessageAudioChunk] = []
+    if settings.talk_sentence_audio_enabled:
+        sentence_chunks = await create_message_audio_chunks(
+            session,
+            assistant,
+            response.reply,
+        )
+
     try:
         async with session.begin_nested():
             await record_error_profile(session, account_id, response.corrections)
     except Exception:
         logger.warning("Learner error profile update failed")
 
-    _, audio_key = await speech_service.synthesize(session, response.reply)
-    if audio_key is not None:
-        assistant.audio_key = audio_key
+    if settings.talk_async_audio_enabled:
+        cached = await speech_service.cached(session, response.reply)
+        if cached is not None:
+            _, audio_key = cached
+            assistant.audio_key = audio_key
+    else:
+        _, audio_key = await speech_service.synthesize(session, response.reply)
+        if audio_key is not None:
+            assistant.audio_key = audio_key
 
     try:
         async with session.begin_nested():
@@ -628,6 +777,19 @@ async def send_message(
 
     await session.commit()
     await session.refresh(assistant)
+
+    if sentence_chunks:
+        from jobs.queue import enqueue_job
+
+        for chunk in sentence_chunks:
+            await enqueue_job(
+                session,
+                "tts.sentence",
+                account_id=account_id,
+                payload={"chunk_id": chunk.id},
+                idempotency_key=f"tts.chunk:{chunk.id}",
+            )
+        await session.commit()
 
     renamed_name = None
     if response.companion_name:
@@ -653,6 +815,190 @@ async def send_message(
         assistant_message=await _message_out(session, assistant, settings),
         companion_name=renamed_name,
     )
+
+
+async def send_message(
+    session: AsyncSession,
+    account_id: str,
+    conversation_id: str,
+    payload: MessageCreate,
+    agent: TalkAgent,
+    speech_service: SpeechAudioService,
+    settings: Settings,
+) -> TurnOut:
+    prepared, existing = await _prepare_turn(
+        session,
+        account_id,
+        conversation_id,
+        payload,
+        settings,
+    )
+    if existing is not None:
+        return existing
+    assert prepared is not None
+
+    try:
+        response = await agent.respond(
+            native_language=prepared.native_language,
+            focus_context=prepared.focus_context,
+            learner_context=prepared.learner_context,
+            companion_context=prepared.companion_context,
+            history=prepared.history,
+            user_text=prepared.user_message.text,
+        )
+    except AINotConfigured as exc:
+        raise ApiError(
+            "AI provider is not configured.",
+            status_code=503,
+            code="ai_not_configured",
+        ) from exc
+    except AgentFailed as exc:
+        raise agent_api_error(exc, TALK_SPEC) from exc
+
+    return await _complete_turn(
+        session,
+        account_id,
+        conversation_id,
+        prepared,
+        response,
+        speech_service,
+        settings,
+    )
+
+
+async def stream_turn(
+    session: AsyncSession,
+    account_id: str,
+    conversation_id: str,
+    payload: MessageCreate,
+    agent: TalkStreamAgent,
+    speech_service: SpeechAudioService,
+    settings: Settings,
+) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+    prepared, existing = await _prepare_turn(
+        session,
+        account_id,
+        conversation_id,
+        payload,
+        settings,
+    )
+    if existing is not None:
+        yield "final", existing.model_dump(mode="json")
+        yield "done", {}
+        return
+    assert prepared is not None
+
+    yield (
+        "meta",
+        {
+            "conversation_id": conversation_id,
+            "user_message_id": prepared.user_message.id,
+        },
+    )
+
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+    async def on_delta(text: str) -> None:
+        await queue.put(text)
+
+    async def run() -> TalkResponse:
+        try:
+            return await agent.stream(
+                native_language=prepared.native_language,
+                focus_context=prepared.focus_context,
+                learner_context=prepared.learner_context,
+                companion_context=prepared.companion_context,
+                history=prepared.history,
+                user_text=prepared.user_message.text,
+                emit=on_delta,
+            )
+        finally:
+            await queue.put(None)
+
+    task = asyncio.create_task(run())
+    try:
+        while True:
+            delta = await queue.get()
+            if delta is None:
+                break
+            yield "delta", {"text": delta}
+        response = await task
+    except AINotConfigured:
+        yield (
+            "error",
+            {
+                "code": "ai_not_configured",
+                "message": "AI provider is not configured.",
+            },
+        )
+        return
+    except AgentFailed as exc:
+        error = agent_api_error(exc, TALK_SPEC)
+        yield "error", {"code": error.code, "message": error.message}
+        return
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
+    except Exception:
+        logger.warning("Talk stream failed")
+        yield (
+            "error",
+            {
+                "code": "stream_failed",
+                "message": "The conversation stream failed.",
+            },
+        )
+        return
+    finally:
+        if not task.done():
+            task.cancel()
+
+    turn = await _complete_turn(
+        session,
+        account_id,
+        conversation_id,
+        prepared,
+        response,
+        speech_service,
+        settings,
+    )
+
+    from jobs.queue import enqueue_job
+
+    queued = False
+    if settings.memory_timeline_enabled:
+        await enqueue_job(
+            session,
+            "memory.extract",
+            account_id=account_id,
+            payload={
+                "text": prepared.user_message.text,
+                "source_id": prepared.user_message.id,
+            },
+            idempotency_key=f"memory:{prepared.user_message.id}",
+        )
+        queued = True
+    if (
+        settings.talk_async_audio_enabled
+        and turn.assistant_message.audio is not None
+        and turn.assistant_message.audio.status == "pending"
+    ):
+        await enqueue_job(
+            session,
+            "tts.synthesize",
+            account_id=account_id,
+            payload={
+                "message_id": turn.assistant_message.id,
+                "text": turn.assistant_message.text,
+            },
+            idempotency_key=f"tts:{turn.assistant_message.id}",
+        )
+        queued = True
+    if queued:
+        await session.commit()
+
+    yield "final", turn.model_dump(mode="json")
+    yield "done", {}
 
 
 async def end_conversation(

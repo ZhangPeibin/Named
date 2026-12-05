@@ -74,6 +74,26 @@ class TalkMessage {
   final TalkAudio? audio;
 
   bool get isUser => role == 'user';
+
+  TalkMessage copyWith({
+    String? text,
+    String? nativeText,
+    String? englishText,
+    List<MessageCorrection>? corrections,
+    List<MessageAnnotation>? annotations,
+    TalkAudio? audio,
+  }) {
+    return TalkMessage(
+      id: id,
+      role: role,
+      text: text ?? this.text,
+      nativeText: nativeText ?? this.nativeText,
+      englishText: englishText ?? this.englishText,
+      corrections: corrections ?? this.corrections,
+      annotations: annotations ?? this.annotations,
+      audio: audio ?? this.audio,
+    );
+  }
 }
 
 class HelpSuggestion {

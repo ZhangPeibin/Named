@@ -153,3 +153,41 @@ class QuestionThreadSummaryDto {
     );
   }
 }
+
+class QuestionStreamEventDto {
+  const QuestionStreamEventDto({
+    required this.type,
+    this.text,
+    this.thread,
+    this.code,
+    this.message,
+  });
+
+  factory QuestionStreamEventDto.fromSse(
+    String type,
+    Map<String, dynamic> data,
+  ) {
+    return switch (type) {
+      'delta' => QuestionStreamEventDto(
+        type: type,
+        text: data['text'] as String?,
+      ),
+      'final' => QuestionStreamEventDto(
+        type: type,
+        thread: QuestionThreadDto.fromJson(data),
+      ),
+      'error' => QuestionStreamEventDto(
+        type: type,
+        code: data['code'] as String?,
+        message: data['message'] as String?,
+      ),
+      _ => QuestionStreamEventDto(type: type),
+    };
+  }
+
+  final String type;
+  final String? text;
+  final QuestionThreadDto? thread;
+  final String? code;
+  final String? message;
+}

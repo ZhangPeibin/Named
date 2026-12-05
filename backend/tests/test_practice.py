@@ -5,7 +5,7 @@ from test_talk import FakeTalkAgent, bearer, request_and_verify, talk_client
 
 from agents.errors import AgentFailed
 from main import app
-from practice.agent import get_practice_agent
+from practice.agent import get_practice_agent, get_practice_stream_agent
 from practice.schemas import PracticeReplyOut
 from practice.service import pick_weighted, practice_weight
 
@@ -212,3 +212,57 @@ async def test_reply_maps_agent_failure(practice_env) -> None:
     )
     assert response.status_code == 502, response.text
     assert response.json()["code"] == "practice_agent_failed"
+
+
+class FakePracticeStreamAgent:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def respond_stream(
+        self,
+        *,
+        word,
+        context,
+        native_language,
+        companion_context,
+        history,
+        user_text,
+        emit,
+    ):
+        self.calls.append(user_text)
+        for chunk in ("How often ", "do you see ", "a tree?"):
+            await emit(chunk)
+        return PracticeReplyOut(
+            reply="How often do you see a tree?",
+            recast="I saw a tree yesterday.",
+            native_reply="你多久看到一次树？",
+            native_recast="我昨天看到了一棵树。",
+        )
+
+
+@pytest.mark.asyncio
+async def test_practice_reply_sse_streams_text(practice_env) -> None:
+    http, sender, agent, _ = practice_env
+    headers, tree_id, _ = await create_two_words(http, sender, agent)
+    stream_agent = FakePracticeStreamAgent()
+    app.dependency_overrides[get_practice_stream_agent] = lambda: stream_agent
+    try:
+        body = ""
+        async with http.stream(
+            "POST",
+            f"/api/v1/practice/{tree_id}/reply/stream",
+            headers=headers,
+            json={"text": "I saw a tree yesterday.", "history": []},
+        ) as response:
+            assert response.status_code == 200, response.text
+            async for chunk in response.aiter_text():
+                body += chunk
+
+        assert "event: meta" in body
+        assert "event: delta" in body
+        assert "How often " in body
+        assert "event: final" in body
+        assert "event: done" in body
+        assert stream_agent.calls == ["I saw a tree yesterday."]
+    finally:
+        app.dependency_overrides.pop(get_practice_stream_agent, None)

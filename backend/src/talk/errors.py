@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clock import utcnow
+from memory.service import bump_context_version
 from models import ErrorPattern
 from talk.schemas import Correction
 
@@ -114,6 +115,7 @@ async def record_error_profile(
 
     if recorded:
         await session.flush()
+        await bump_context_version(session, account_id)
     return recorded
 
 

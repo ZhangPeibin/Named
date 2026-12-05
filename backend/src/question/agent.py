@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from functools import lru_cache
 from typing import Protocol
 
@@ -58,6 +59,41 @@ SPEC = register(
 )
 
 
+class QuestionStreamAgent(Protocol):
+    async def ask_stream(
+        self,
+        *,
+        text: str,
+        native_language: str,
+        companion_context: str,
+        context_type: str | None = None,
+        context_quote: str | None = None,
+        history: list[dict[str, str]] | None = None,
+        emit: Callable[[str], Awaitable[None]],
+    ) -> QuestionAgentOutput: ...
+
+
+def _question_prompt(
+    *,
+    text: str,
+    native_language: str,
+    companion_context: str,
+    context_type: str | None,
+    context_quote: str | None,
+    history: list[dict[str, str]] | None,
+) -> str:
+    lines = [f"Learner native language: {native_language}", companion_context]
+    if context_type and context_quote:
+        lines.append(f"Context type: {context_type}")
+        lines.append(f"Selected quote: {context_quote}")
+    if history:
+        lines.append("Previous turns:")
+        for item in history:
+            lines.append(f"{item['role']}: {item['text']}")
+    lines.append(f"Latest question: {text}")
+    return "\n".join(lines)
+
+
 class PydanticAIQuestionAgent:
     def __init__(self, runtime: AgentRuntime) -> None:
         self._runtime = runtime
@@ -72,18 +108,62 @@ class PydanticAIQuestionAgent:
         context_quote: str | None = None,
         history: list[dict[str, str]] | None = None,
     ) -> QuestionAgentOutput:
-        lines = [f"Learner native language: {native_language}", companion_context]
-        if context_type and context_quote:
-            lines.append(f"Context type: {context_type}")
-            lines.append(f"Selected quote: {context_quote}")
-        if history:
-            lines.append("Previous turns:")
-            for item in history:
-                lines.append(f"{item['role']}: {item['text']}")
-        lines.append(f"Latest question: {text}")
-        return await self._runtime.run(SPEC, "\n".join(lines))
+        return await self._runtime.run(
+            SPEC,
+            _question_prompt(
+                text=text,
+                native_language=native_language,
+                companion_context=companion_context,
+                context_type=context_type,
+                context_quote=context_quote,
+                history=history,
+            ),
+        )
+
+
+class PydanticAIQuestionStreamAgent:
+    def __init__(self, runtime: AgentRuntime) -> None:
+        self._runtime = runtime
+
+    async def ask_stream(
+        self,
+        *,
+        text: str,
+        native_language: str,
+        companion_context: str,
+        context_type: str | None = None,
+        context_quote: str | None = None,
+        history: list[dict[str, str]] | None = None,
+        emit: Callable[[str], Awaitable[None]],
+    ) -> QuestionAgentOutput:
+        prompt = _question_prompt(
+            text=text,
+            native_language=native_language,
+            companion_context=companion_context,
+            context_type=context_type,
+            context_quote=context_quote,
+            history=history,
+        )
+        previous = ""
+
+        async def on_partial(partial: QuestionAgentOutput) -> None:
+            nonlocal previous
+            answer = getattr(partial, "answer", None)
+            if not isinstance(answer, str) or not answer.startswith(previous):
+                return
+            delta = answer[len(previous) :]
+            previous = answer
+            if delta:
+                await emit(delta)
+
+        return await self._runtime.stream_partial(SPEC, prompt, on_partial=on_partial)
 
 
 @lru_cache
 def get_question_agent() -> QuestionAgent:
     return PydanticAIQuestionAgent(get_agent_runtime())
+
+
+@lru_cache
+def get_question_stream_agent() -> QuestionStreamAgent:
+    return PydanticAIQuestionStreamAgent(get_agent_runtime())

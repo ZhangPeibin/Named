@@ -30,6 +30,7 @@ import '../../question/presentation/ask_launcher.dart';
 import '../../sentence/presentation/sentence_detail_sheet.dart';
 import '../../words/presentation/word_lookup_sheet.dart';
 import '../../words/providers/words_providers.dart';
+import '../domain/sentence_accumulator.dart';
 import '../domain/talk.dart';
 import '../providers/talk_providers.dart';
 import 'widgets/help_sheet.dart';
@@ -59,6 +60,12 @@ class _TalkPageState extends ConsumerState<TalkPage> {
   bool _isOpening = false;
   bool _didRequestOpener = false;
   TalkMessage? _pendingMessage;
+  TalkMessage? _streamingAssistant;
+  SentenceAccumulator? _sentenceAccumulator;
+  final List<_SentenceClip> _sentenceQueue = [];
+  String? _sentencePlayingId;
+  bool _usedSentenceAudio = false;
+  int _sentenceIndex = 0;
   final _visibleNativeMessageIds = <String>{};
   final _unlockedNativeMessageIds = <String>{};
   StreamSubscription<String>? _audioCompletionSub;
@@ -156,6 +163,8 @@ class _TalkPageState extends ConsumerState<TalkPage> {
                 () async => message.audio?.url,
               ),
         );
+      } else if (message.audio?.status == 'pending') {
+        unawaited(_pollMessageAudio(message, prefix: 'talk.opener.'));
       }
     } on ApiException {
       if (!mounted) {
@@ -173,6 +182,51 @@ class _TalkPageState extends ConsumerState<TalkPage> {
           ),
         ];
       });
+    }
+  }
+
+  Future<void> _pollMessageAudio(
+    TalkMessage message, {
+    String prefix = 'talk.msg.',
+  }) async {
+    for (var attempt = 0; attempt < 30; attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!mounted) {
+        return;
+      }
+      try {
+        final audio = await ref
+            .read(talkRepositoryProvider)
+            .fetchMessageAudio(
+              conversationId: widget.conversationId,
+              messageId: message.id,
+            );
+        if (!mounted) {
+          return;
+        }
+        if (audio.isReady) {
+          setState(() {
+            _messages = _messages
+                .map(
+                  (item) => item.id == message.id
+                      ? item.copyWith(audio: audio)
+                      : item,
+                )
+                .toList();
+          });
+          unawaited(
+            ref
+                .read(audioPlaybackControllerProvider.notifier)
+                .play('$prefix${message.id}', () async => audio.url),
+          );
+          return;
+        }
+        if (audio.status == 'unavailable') {
+          return;
+        }
+      } on ApiException {
+        return;
+      }
     }
   }
 
@@ -220,47 +274,137 @@ class _TalkPageState extends ConsumerState<TalkPage> {
       corrections: const [],
       annotations: const [],
     );
+    final streamingId = 'streaming-$clientMessageId';
+    _sentenceAccumulator = SentenceAccumulator();
+    _sentenceQueue.clear();
+    _sentencePlayingId = null;
+    _usedSentenceAudio = false;
+    _sentenceIndex = 0;
     setState(() {
       _error = null;
       _isSending = true;
       _pendingMessage = pending;
+      _streamingAssistant = TalkMessage(
+        id: streamingId,
+        role: 'assistant',
+        text: '',
+        corrections: const [],
+        annotations: const [],
+      );
       _controller.clear();
     });
     _scrollToBottom();
+    var receivedDelta = false;
 
     try {
-      final turn = await ref
+      final stream = ref
           .read(talkRepositoryProvider)
-          .sendMessage(
+          .streamMessage(
             conversationId: widget.conversationId,
             text: text,
             clientMessageId: clientMessageId,
           );
-      if (mounted) {
-        final assistant = turn.assistantMessage;
-        setState(() {
-          _messages = [..._messages, turn.userMessage, assistant];
-          _pendingMessage = null;
-        });
-        _scrollToBottom();
-        if (assistant.audio?.isReady == true) {
-          unawaited(
-            ref
-                .read(audioPlaybackControllerProvider.notifier)
-                .play(
-                  'talk.msg.${assistant.id}',
-                  () async => assistant.audio?.url,
-                ),
-          );
+      var saved = false;
+      await for (final event in stream) {
+        if (!mounted) {
+          return;
         }
-        if (turn.companionName != null) {
-          ref.invalidate(companionProvider);
+        switch (event.type) {
+          case 'delta':
+            final delta = event.text ?? '';
+            if (delta.isEmpty) {
+              continue;
+            }
+            receivedDelta = true;
+            setState(() {
+              final current = _streamingAssistant;
+              if (current != null) {
+                _streamingAssistant = current.copyWith(
+                  text: '${current.text}$delta',
+                );
+              }
+            });
+            final sentences = _sentenceAccumulator?.add(delta) ?? const [];
+            for (final sentence in sentences) {
+              _sentenceQueue.add(
+                _SentenceClip(
+                  id: 'talk.sentence.$streamingId.${_sentenceIndex++}',
+                  text: sentence,
+                ),
+              );
+              _usedSentenceAudio = true;
+            }
+            if (sentences.isNotEmpty) {
+              unawaited(_playNextSentence());
+            }
+            _scrollToBottom();
+            break;
+          case 'final':
+            final turn = event.turn;
+            if (turn == null) {
+              continue;
+            }
+            final trailing = _sentenceAccumulator?.flush() ?? const [];
+            for (final sentence in trailing) {
+              _sentenceQueue.add(
+                _SentenceClip(
+                  id: 'talk.sentence.$streamingId.${_sentenceIndex++}',
+                  text: sentence,
+                ),
+              );
+              _usedSentenceAudio = true;
+            }
+            _sentenceAccumulator = null;
+            if (trailing.isNotEmpty) {
+              unawaited(_playNextSentence());
+            }
+            setState(() {
+              _messages = [
+                ..._messages,
+                turn.userMessage,
+                turn.assistantMessage,
+              ];
+              _pendingMessage = null;
+              _streamingAssistant = null;
+              if (_usedSentenceAudio) {
+                _unlockedNativeMessageIds.add(turn.assistantMessage.id);
+              }
+            });
+            _scrollToBottom();
+            if (!_usedSentenceAudio) {
+              _afterAssistantMessage(turn.assistantMessage);
+            }
+            if (turn.companionName != null) {
+              ref.invalidate(companionProvider);
+            }
+            saved = true;
+            break;
+          case 'error':
+            throw ApiException(
+              type: ApiExceptionType.badResponse,
+              message: event.message ?? 'The conversation stream failed.',
+            );
         }
       }
+      if (!saved) {
+        throw const ApiException(
+          type: ApiExceptionType.badResponse,
+          message: 'The conversation stream ended before the reply was saved.',
+        );
+      }
     } on ApiException catch (error) {
+      if (!receivedDelta &&
+          (error.statusCode == 404 || error.statusCode == 405)) {
+        await _sendRest(text, clientMessageId);
+        return;
+      }
       if (mounted) {
+        _sentenceAccumulator = null;
+        _sentenceQueue.clear();
+        _sentencePlayingId = null;
         setState(() {
           _pendingMessage = null;
+          _streamingAssistant = null;
           _controller.text = text;
           _controller.selection = TextSelection.collapsed(offset: text.length);
           _error = error.message;
@@ -270,6 +414,84 @@ class _TalkPageState extends ConsumerState<TalkPage> {
       if (mounted) {
         setState(() => _isSending = false);
       }
+    }
+  }
+
+  Future<void> _playNextSentence() async {
+    if (!mounted || _sentencePlayingId != null || _sentenceQueue.isEmpty) {
+      return;
+    }
+    final clip = _sentenceQueue.removeAt(0);
+    _sentencePlayingId = clip.id;
+    try {
+      final speech = await ref
+          .read(speechRepositoryProvider)
+          .synthesize(clip.text);
+      if (!mounted || _sentencePlayingId != clip.id) {
+        return;
+      }
+      final url = speech.url;
+      if (url == null || url.isEmpty) {
+        _sentencePlayingId = null;
+        unawaited(_playNextSentence());
+        return;
+      }
+      await ref
+          .read(audioPlaybackControllerProvider.notifier)
+          .play(clip.id, () async => url);
+    } on ApiException {
+      if (mounted && _sentencePlayingId == clip.id) {
+        _sentencePlayingId = null;
+        unawaited(_playNextSentence());
+      }
+    }
+  }
+
+  Future<void> _sendRest(String text, String clientMessageId) async {
+    try {
+      final turn = await ref
+          .read(talkRepositoryProvider)
+          .sendMessage(
+            conversationId: widget.conversationId,
+            text: text,
+            clientMessageId: clientMessageId,
+          );
+      if (!mounted) {
+        return;
+      }
+      final assistant = turn.assistantMessage;
+      setState(() {
+        _messages = [..._messages, turn.userMessage, assistant];
+        _pendingMessage = null;
+        _streamingAssistant = null;
+      });
+      _scrollToBottom();
+      _afterAssistantMessage(assistant);
+      if (turn.companionName != null) {
+        ref.invalidate(companionProvider);
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _pendingMessage = null;
+          _streamingAssistant = null;
+          _controller.text = text;
+          _controller.selection = TextSelection.collapsed(offset: text.length);
+          _error = error.message;
+        });
+      }
+    }
+  }
+
+  void _afterAssistantMessage(TalkMessage assistant) {
+    if (assistant.audio?.isReady == true) {
+      unawaited(
+        ref
+            .read(audioPlaybackControllerProvider.notifier)
+            .play('talk.msg.${assistant.id}', () async => assistant.audio?.url),
+      );
+    } else if (assistant.audio?.status == 'pending') {
+      unawaited(_pollMessageAudio(assistant));
     }
   }
 
@@ -440,6 +662,14 @@ class _TalkPageState extends ConsumerState<TalkPage> {
   }
 
   void _handleAudioCompleted(String id) {
+    const sentencePrefix = 'talk.sentence.';
+    if (id.startsWith(sentencePrefix)) {
+      if (mounted) {
+        setState(() => _sentencePlayingId = null);
+      }
+      unawaited(_playNextSentence());
+      return;
+    }
     const prefix = 'talk.msg.';
     if (!id.startsWith(prefix)) {
       return;
@@ -526,8 +756,15 @@ class _TalkPageState extends ConsumerState<TalkPage> {
     final palette = context.appPalette;
     final textTheme = Theme.of(context).textTheme;
     final title = _title ?? widget.title ?? t.titleFallback;
-    final visibleMessages = <TalkMessage>[..._messages, ?_pendingMessage];
-    final showTyping = (_isSending && _pendingMessage != null) || _isOpening;
+    final streaming = _streamingAssistant;
+    final visibleMessages = <TalkMessage>[
+      ..._messages,
+      ?_pendingMessage,
+      if (streaming != null && streaming.text.isNotEmpty) streaming,
+    ];
+    final showTyping =
+        (_isSending && (streaming == null || streaming.text.isEmpty)) ||
+        _isOpening;
     final companion = ref.watch(companionProvider).value;
     final companionUnnamed = companion?.isNamed == false;
     final companionName = companion?.isNamed == true
@@ -1952,4 +2189,11 @@ class _NativeToggle extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SentenceClip {
+  const _SentenceClip({required this.id, required this.text});
+
+  final String id;
+  final String text;
 }

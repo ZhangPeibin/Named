@@ -15,7 +15,7 @@ class AudioOut(BaseModel):
 
 class SpeechAudioOut(BaseModel):
     url: str | None = None
-    status: Literal["ready", "unavailable"] = "unavailable"
+    status: Literal["ready", "pending", "unavailable"] = "unavailable"
 
 
 class PronunciationRequest(BaseModel):

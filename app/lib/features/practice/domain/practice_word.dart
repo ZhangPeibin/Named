@@ -42,3 +42,19 @@ class PracticeTurn {
 
   Map<String, String> toJson() => {'role': role, 'text': text};
 }
+
+class PracticeStreamEvent {
+  const PracticeStreamEvent({
+    required this.type,
+    this.text,
+    this.reply,
+    this.code,
+    this.message,
+  });
+
+  final String type;
+  final String? text;
+  final PracticeReply? reply;
+  final String? code;
+  final String? message;
+}

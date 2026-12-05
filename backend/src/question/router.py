@@ -1,9 +1,17 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import StreamingResponse
 
-from auth.router import CurrentAuthDep, SessionDep
-from question.agent import QuestionAgent, get_question_agent
+from agents.rollout import require_stream_canary
+from auth.router import CurrentAuthDep, SessionDep, SettingsDep
+from errors import ApiError
+from question.agent import (
+    QuestionAgent,
+    QuestionStreamAgent,
+    get_question_agent,
+    get_question_stream_agent,
+)
 from question.schemas import (
     QuestionAskIn,
     QuestionFeedbackIn,
@@ -19,11 +27,14 @@ from question.service import (
     get_thread,
     list_threads,
     set_feedback,
+    stream_ask_question,
 )
 from ratelimit import TalkRateLimitDep
+from sse import encode_sse
 
 router = APIRouter(prefix="/questions", tags=["questions"])
 QuestionAgentDep = Annotated[QuestionAgent, Depends(get_question_agent)]
+QuestionStreamAgentDep = Annotated[QuestionStreamAgent, Depends(get_question_stream_agent)]
 
 
 @router.post("", response_model=QuestionThreadOut, status_code=status.HTTP_201_CREATED)
@@ -40,6 +51,48 @@ async def create_question(
         text=payload.text.strip(),
         context=payload.context,
         agent=agent,
+    )
+
+
+@router.post("/stream")
+async def stream_question(
+    payload: QuestionAskIn,
+    current: CurrentAuthDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    agent: QuestionStreamAgentDep,
+    _: TalkRateLimitDep,
+) -> StreamingResponse:
+    require_stream_canary("question.stream", current.account.id, settings)
+
+    async def events():
+        try:
+            async for event, data in stream_ask_question(
+                session,
+                account_id=current.account.id,
+                text=payload.text.strip(),
+                context=payload.context,
+                agent=agent,
+            ):
+                yield encode_sse(event, data)
+        except ApiError as exc:
+            yield encode_sse("error", {"code": exc.code, "message": exc.message})
+        except Exception:
+            yield encode_sse(
+                "error",
+                {
+                    "code": "stream_failed",
+                    "message": "The question stream failed.",
+                },
+            )
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 

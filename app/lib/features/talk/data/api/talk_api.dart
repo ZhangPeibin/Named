@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../../../../core/network/api_exception.dart';
@@ -13,12 +15,23 @@ abstract class TalkApi {
 
   Future<TalkMessageDto> openConversation(String conversationId);
 
+  Future<TalkAudioDto> fetchMessageAudio({
+    required String conversationId,
+    required String messageId,
+  });
+
   Future<ConversationDto> updateConversation({
     required String conversationId,
     required bool useMemory,
   });
 
   Future<TurnDto> sendMessage({
+    required String conversationId,
+    required String text,
+    required String clientMessageId,
+  });
+
+  Stream<TalkStreamEvent> streamMessage({
     required String conversationId,
     required String text,
     required String clientMessageId,
@@ -62,6 +75,7 @@ class RemoteTalkApi implements TalkApi {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         '/api/v1/conversations/$conversationId/opener',
+        options: Options(receiveTimeout: const Duration(seconds: 45)),
       );
       final data = response.data;
       if (data == null) {
@@ -71,6 +85,38 @@ class RemoteTalkApi implements TalkApi {
         );
       }
       return TalkMessageDto.fromJson(data);
+    } on DioException catch (error) {
+      final apiException = error.error;
+      if (apiException is ApiException) {
+        throw apiException;
+      }
+      throw ApiException.fromDioException(error);
+    } on FormatException catch (error) {
+      throw ApiException(
+        type: ApiExceptionType.badResponse,
+        message: error.message,
+      );
+    }
+  }
+
+  @override
+  Future<TalkAudioDto> fetchMessageAudio({
+    required String conversationId,
+    required String messageId,
+  }) async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/api/v1/conversations/$conversationId/messages/$messageId/audio',
+        options: Options(receiveTimeout: const Duration(seconds: 15)),
+      );
+      final data = response.data;
+      if (data == null) {
+        throw const ApiException(
+          type: ApiExceptionType.badResponse,
+          message: 'Talk audio response was empty',
+        );
+      }
+      return TalkAudioDto.fromJson(data);
     } on DioException catch (error) {
       final apiException = error.error;
       if (apiException is ApiException) {
@@ -107,6 +153,7 @@ class RemoteTalkApi implements TalkApi {
       final response = await _dio.post<Map<String, dynamic>>(
         '/api/v1/conversations/$conversationId/help',
         data: {'text': text},
+        options: Options(receiveTimeout: const Duration(seconds: 45)),
       );
       final data = response.data;
       if (data == null) {
@@ -116,6 +163,71 @@ class RemoteTalkApi implements TalkApi {
         );
       }
       return HelpSuggestionDto.fromJson(data);
+    } on DioException catch (error) {
+      final apiException = error.error;
+      if (apiException is ApiException) {
+        throw apiException;
+      }
+      throw ApiException.fromDioException(error);
+    } on FormatException catch (error) {
+      throw ApiException(
+        type: ApiExceptionType.badResponse,
+        message: error.message,
+      );
+    }
+  }
+
+  @override
+  Stream<TalkStreamEvent> streamMessage({
+    required String conversationId,
+    required String text,
+    required String clientMessageId,
+  }) async* {
+    try {
+      final response = await _dio.post<ResponseBody>(
+        '/api/v1/conversations/$conversationId/messages/stream',
+        data: {
+          'client_message_id': clientMessageId,
+          'text': text,
+          'source': 'text',
+        },
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(seconds: 60),
+          headers: const {Headers.acceptHeader: 'text/event-stream'},
+        ),
+      );
+      final body = response.data;
+      if (body == null) {
+        throw const ApiException(
+          type: ApiExceptionType.badResponse,
+          message: 'Talk stream response was empty',
+        );
+      }
+      String? eventName;
+      final dataLines = <String>[];
+      await for (final line
+          in body.stream
+              .cast<List<int>>()
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        if (line.isEmpty) {
+          if (eventName != null && dataLines.isNotEmpty) {
+            final decoded = jsonDecode(dataLines.join('\n'));
+            if (decoded is Map<String, dynamic>) {
+              yield TalkStreamEvent.fromSse(eventName, decoded);
+            }
+          }
+          eventName = null;
+          dataLines.clear();
+          continue;
+        }
+        if (line.startsWith('event:')) {
+          eventName = line.substring(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.add(line.substring(5).trimLeft());
+        }
+      }
     } on DioException catch (error) {
       final apiException = error.error;
       if (apiException is ApiException) {
@@ -144,6 +256,7 @@ class RemoteTalkApi implements TalkApi {
           'text': text,
           'source': 'text',
         },
+        options: Options(receiveTimeout: const Duration(seconds: 45)),
       );
       final data = response.data;
       if (data == null) {
@@ -230,6 +343,14 @@ class MockTalkApi implements TalkApi {
   }
 
   @override
+  Future<TalkAudioDto> fetchMessageAudio({
+    required String conversationId,
+    required String messageId,
+  }) async {
+    return const TalkAudioDto(url: null, status: 'unavailable');
+  }
+
+  @override
   Future<ConversationDto> updateConversation({
     required String conversationId,
     required bool useMemory,
@@ -240,6 +361,21 @@ class MockTalkApi implements TalkApi {
       'mock-word',
       useMemory: useMemory,
     );
+  }
+
+  @override
+  Stream<TalkStreamEvent> streamMessage({
+    required String conversationId,
+    required String text,
+    required String clientMessageId,
+  }) async* {
+    final turn = await sendMessage(
+      conversationId: conversationId,
+      text: text,
+      clientMessageId: clientMessageId,
+    );
+    yield TalkStreamEvent(type: 'final', turn: turn.toDomain());
+    yield const TalkStreamEvent(type: 'done');
   }
 
   @override

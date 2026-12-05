@@ -1,4 +1,7 @@
+import asyncio
 import random
+from collections.abc import AsyncIterator
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,10 +11,12 @@ from ai import AINotConfigured
 from clock import utcnow
 from companion.context import format_companion_context
 from companion.service import get_companion
+from config import Settings
 from discovery.schemas import WordPayload
 from errors import ApiError
+from learner.context import build_learner_context
 from models import Discovery, SoulProfile, Word, WordContent, WordProgress
-from practice.agent import SPEC, PracticeAgent
+from practice.agent import SPEC, PracticeAgent, PracticeStreamAgent
 from practice.schemas import (
     PracticeCompleteOut,
     PracticeReplyIn,
@@ -194,12 +199,22 @@ async def practice_reply(
     word_id: str,
     payload: PracticeReplyIn,
     agent: PracticeAgent,
+    settings: Settings,
 ) -> PracticeReplyOut:
     word = await _owned_saved_word(session, account_id, word_id)
     context = await _saved_context(session, account_id, word_id)
     native_language = await _native_language(session, account_id)
     history = [{"role": item.role, "text": item.text} for item in payload.history]
     companion_context = format_companion_context(await get_companion(session, account_id))
+    learner_context = await build_learner_context(
+        session,
+        account_id,
+        focus_context=f"Word: {word.label_en}",
+        user_text=payload.text,
+        settings=settings,
+    )
+    if learner_context:
+        companion_context = f"{companion_context}\n\nLearner context:\n{learner_context}"
 
     try:
         response = await agent.respond(
@@ -231,3 +246,82 @@ async def practice_reply(
         native_reply=native_reply,
         native_recast=native_recast,
     )
+
+
+async def stream_practice_reply(
+    session: AsyncSession,
+    account_id: str,
+    word_id: str,
+    payload: PracticeReplyIn,
+    agent: PracticeStreamAgent,
+    settings: Settings,
+) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+    word = await _owned_saved_word(session, account_id, word_id)
+    context = await _saved_context(session, account_id, word_id)
+    native_language = await _native_language(session, account_id)
+    history = [{"role": item.role, "text": item.text} for item in payload.history]
+    companion_context = format_companion_context(await get_companion(session, account_id))
+    learner_context = await build_learner_context(
+        session,
+        account_id,
+        focus_context=f"Word: {word.label_en}",
+        user_text=payload.text,
+        settings=settings,
+    )
+    if learner_context:
+        companion_context = f"{companion_context}\n\nLearner context:\n{learner_context}"
+
+    yield "meta", {"word_id": word.id}
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+    async def on_delta(delta: str) -> None:
+        await queue.put(delta)
+
+    async def run() -> PracticeReplyOut:
+        try:
+            return await agent.respond_stream(
+                word=word.label_en,
+                context=context,
+                native_language=native_language,
+                companion_context=companion_context,
+                history=history,
+                user_text=payload.text,
+                emit=on_delta,
+            )
+        finally:
+            await queue.put(None)
+
+    task = asyncio.create_task(run())
+    try:
+        while True:
+            delta = await queue.get()
+            if delta is None:
+                break
+            yield "delta", {"text": delta}
+        response = await task
+    except Exception:
+        yield (
+            "error",
+            {
+                "code": "practice_stream_failed",
+                "message": "The practice stream failed.",
+            },
+        )
+        return
+    finally:
+        if not task.done():
+            task.cancel()
+
+    native_reply = response.native_reply
+    native_recast = response.native_recast
+    if native_language.lower().startswith("en"):
+        native_reply = None
+        native_recast = None
+    result = PracticeReplyOut(
+        reply=response.reply,
+        recast=response.recast,
+        native_reply=native_reply,
+        native_recast=native_recast,
+    )
+    yield "final", result.model_dump(mode="json")
+    yield "done", {}

@@ -11,6 +11,21 @@ class QuestionRepository {
     return dto.toDomain();
   }
 
+  Stream<QuestionStreamEvent> streamAsk(
+    String text, {
+    QuestionContext? context,
+  }) async* {
+    await for (final event in _api.streamAsk(text, context: context)) {
+      yield QuestionStreamEvent(
+        type: event.type,
+        text: event.text,
+        thread: event.thread?.toDomain(),
+        code: event.code,
+        message: event.message,
+      );
+    }
+  }
+
   Future<List<QuestionThreadSummary>> fetchThreads() async {
     final items = await _api.fetchThreads();
     return items.map((item) => item.toDomain()).toList();

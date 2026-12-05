@@ -10,6 +10,24 @@ class DiscoverRepository {
     return (await _api.createText(text: text, context: context)).toDomain();
   }
 
+  Stream<DiscoveryStreamEvent> streamText({
+    required String text,
+    String? context,
+  }) async* {
+    await for (final event in _api.streamText(text: text, context: context)) {
+      yield DiscoveryStreamEvent(
+        type: event.type,
+        kind: event.kind,
+        labelEn: event.labelEn,
+        labelZh: event.labelZh,
+        confidence: event.confidence,
+        discovery: event.discovery?.toDomain(),
+        code: event.code,
+        message: event.message,
+      );
+    }
+  }
+
   Future<Discovery> fetch(String discoveryId) async {
     return (await _api.fetch(discoveryId)).toDomain();
   }

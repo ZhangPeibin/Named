@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Protocol
 
 from agents import AgentFailed as AgentFailed
-from agents import AgentRuntime, AgentSpec, get_agent_runtime, register
+from agents import AgentRuntime, AgentSpec, get_fast_agent_runtime, register
 from assistant.schemas import AssistantIntentOut
 
 
@@ -71,4 +71,4 @@ class PydanticAIIntentAgent:
 
 @lru_cache
 def get_intent_agent() -> IntentAgent:
-    return PydanticAIIntentAgent(get_agent_runtime())
+    return PydanticAIIntentAgent(get_fast_agent_runtime())

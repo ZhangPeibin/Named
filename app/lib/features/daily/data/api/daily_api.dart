@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../../../../core/network/api_exception.dart';
@@ -7,6 +9,8 @@ import '../dto/daily_translation_dto.dart';
 
 abstract class DailyApi {
   Future<DailyReadDto> fetchToday({DateTime? date});
+
+  Stream<DailyStreamEventDto> streamToday({DateTime? date});
 
   Future<DailyTranslationDto> fetchTranslation({DateTime? date});
 
@@ -36,6 +40,63 @@ class RemoteDailyApi implements DailyApi {
         );
       }
       return DailyReadDto.fromJson(data);
+    } on DioException catch (error) {
+      final apiException = error.error;
+      if (apiException is ApiException) {
+        throw apiException;
+      }
+      throw ApiException.fromDioException(error);
+    } on FormatException catch (error) {
+      throw ApiException(
+        type: ApiExceptionType.badResponse,
+        message: error.message,
+      );
+    }
+  }
+
+  @override
+  Stream<DailyStreamEventDto> streamToday({DateTime? date}) async* {
+    try {
+      final response = await _dio.get<ResponseBody>(
+        '/api/v1/daily/read/stream',
+        queryParameters: date == null ? null : {'date': _dateKey(date)},
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(seconds: 120),
+          headers: const {Headers.acceptHeader: 'text/event-stream'},
+        ),
+      );
+      final body = response.data;
+      if (body == null) {
+        throw const ApiException(
+          type: ApiExceptionType.badResponse,
+          message: 'Daily stream response was empty',
+        );
+      }
+      String? eventName;
+      final dataLines = <String>[];
+      await for (final line
+          in body.stream
+              .cast<List<int>>()
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        if (line.isEmpty) {
+          if (eventName != null && dataLines.isNotEmpty) {
+            final decoded = jsonDecode(dataLines.join('\n'));
+            if (decoded is Map<String, dynamic>) {
+              yield DailyStreamEventDto.fromSse(eventName, decoded);
+            }
+          }
+          eventName = null;
+          dataLines.clear();
+          continue;
+        }
+        if (line.startsWith('event:')) {
+          eventName = line.substring(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.add(line.substring(5).trimLeft());
+        }
+      }
     } on DioException catch (error) {
       final apiException = error.error;
       if (apiException is ApiException) {
@@ -131,6 +192,13 @@ class MockDailyApi implements DailyApi {
       audioUrl: null,
       words: const [],
     );
+  }
+
+  @override
+  Stream<DailyStreamEventDto> streamToday({DateTime? date}) async* {
+    final read = await fetchToday(date: date);
+    yield DailyStreamEventDto(type: 'final', read: read);
+    yield const DailyStreamEventDto(type: 'done');
   }
 
   @override

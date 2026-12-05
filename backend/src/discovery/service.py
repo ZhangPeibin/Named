@@ -1,7 +1,9 @@
 import asyncio
 import logging
 import re
+from collections.abc import AsyncIterator
 from datetime import timedelta
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +13,7 @@ from ai import AINotConfigured
 from clock import utcnow
 from config import Settings
 from discovery.agent import SPEC as DISCOVERY_SPEC
-from discovery.agent import AgentFailed, DiscoveryAgent
+from discovery.agent import AgentFailed, DiscoveryAgent, DiscoveryStreamAgent
 from discovery.schemas import (
     CandidateOut,
     DiscoveryAgentOutput,
@@ -472,12 +474,13 @@ async def create_discovery(
     agent: DiscoveryAgent,
     settings: Settings,
     audio_service: WordAudioService,
+    precomputed: DiscoveryAgentOutput | None = None,
 ) -> DiscoveryOut:
     normalized_text = (text or "").strip()
     if not normalized_text and image is None:
         raise ApiError("text or image is required.", code="input_required")
 
-    if image is None and normalized_text:
+    if precomputed is None and image is None and normalized_text:
         recent = await session.scalar(
             select(Discovery)
             .where(
@@ -508,22 +511,25 @@ async def create_discovery(
 
     native_language = await _native_language(session, account_id)
 
-    try:
-        output: DiscoveryAgentOutput = await agent.analyze(
-            normalized_text,
-            native_language,
-            context=context,
-            image=image,
-            image_media_type=image_media_type,
-        )
-    except AINotConfigured as exc:
-        raise ApiError(
-            "AI provider is not configured.",
-            status_code=503,
-            code="ai_not_configured",
-        ) from exc
-    except AgentFailed as exc:
-        raise agent_api_error(exc, DISCOVERY_SPEC) from exc
+    if precomputed is not None:
+        output = precomputed
+    else:
+        try:
+            output = await agent.analyze(
+                normalized_text,
+                native_language,
+                context=context,
+                image=image,
+                image_media_type=image_media_type,
+            )
+        except AINotConfigured as exc:
+            raise ApiError(
+                "AI provider is not configured.",
+                status_code=503,
+                code="ai_not_configured",
+            ) from exc
+        except AgentFailed as exc:
+            raise agent_api_error(exc, DISCOVERY_SPEC) from exc
 
     scene_payload = output.scene if output.focus.kind == "scene" else None
     discovery = Discovery(
@@ -574,6 +580,125 @@ async def create_discovery(
             logger.warning("Word memory update failed")
     await session.commit()
     return await _discovery_out(session, discovery, settings, audio_service)
+
+
+async def stream_text_discovery(
+    session: AsyncSession,
+    account_id: str,
+    text: str,
+    context: str | None,
+    stream_agent: DiscoveryStreamAgent,
+    agent: DiscoveryAgent,
+    settings: Settings,
+    audio_service: WordAudioService,
+) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+    normalized_text = text.strip()
+    if not normalized_text:
+        raise ApiError("text is required.", code="input_required")
+
+    native_language = await _native_language(session, account_id)
+    yield "meta", {"input_text": normalized_text}
+
+    queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+    sent_focus = False
+    sent_card = False
+
+    async def on_partial(partial: DiscoveryAgentOutput) -> None:
+        nonlocal sent_focus, sent_card
+        focus = getattr(partial, "focus", None)
+        if (
+            focus is not None
+            and getattr(focus, "kind", None)
+            and getattr(focus, "label_en", None)
+            and not sent_focus
+        ):
+            sent_focus = True
+            await queue.put(
+                (
+                    "focus",
+                    {
+                        "kind": focus.kind,
+                        "label_en": focus.label_en,
+                        "label_zh": focus.label_zh,
+                        "confidence": focus.confidence,
+                    },
+                )
+            )
+        if sent_card:
+            return
+        word = getattr(partial, "word", None)
+        scene = getattr(partial, "scene", None)
+        if word is not None and getattr(word, "spelling", None):
+            sent_card = True
+            await queue.put(("word", word.model_dump(mode="json")))
+        elif scene is not None and getattr(scene, "natural_english", None):
+            sent_card = True
+            await queue.put(("scene", scene.model_dump(mode="json")))
+
+    async def run() -> DiscoveryAgentOutput:
+        try:
+            return await stream_agent.analyze_stream(
+                normalized_text,
+                native_language,
+                context=context,
+                emit=on_partial,
+            )
+        finally:
+            await queue.put(None)
+
+    task = asyncio.create_task(run())
+    try:
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            yield item
+        output = await task
+    except AINotConfigured:
+        yield (
+            "error",
+            {
+                "code": "ai_not_configured",
+                "message": "AI provider is not configured.",
+            },
+        )
+        return
+    except AgentFailed as exc:
+        error = agent_api_error(exc, DISCOVERY_SPEC)
+        yield "error", {"code": error.code, "message": error.message}
+        return
+    except asyncio.CancelledError:
+        task.cancel()
+        raise
+    except Exception:
+        logger.warning("Discovery stream failed")
+        yield (
+            "error",
+            {
+                "code": "stream_failed",
+                "message": "The discovery stream failed.",
+            },
+        )
+        return
+    finally:
+        if not task.done():
+            task.cancel()
+
+    discovery = await create_discovery(
+        session,
+        account_id,
+        normalized_text,
+        context,
+        None,
+        None,
+        None,
+        agent,
+        settings,
+        audio_service,
+        precomputed=output,
+    )
+    yield "final", discovery.model_dump(mode="json")
+    yield "done", {}
 
 
 async def focus_discovery(

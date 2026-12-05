@@ -1184,31 +1184,82 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     if (text.isEmpty || _useSending || _useTurns >= 2) {
       return;
     }
+    final startIndex = _useMessages.length;
     setState(() {
       _useSending = true;
       _useError = null;
+      _useMessages.add(_UseMessage(text: text, isLearner: true));
+      _useMessages.add(const _UseMessage(text: '', isLearner: false));
     });
+    final assistantIndex = _useMessages.length - 1;
     try {
-      final reply = await ref
-          .read(practiceRepositoryProvider)
-          .reply(wordId: word.id, text: text, history: List.of(_useHistory));
+      PracticeReply? reply;
+      try {
+        await for (final event
+            in ref
+                .read(practiceRepositoryProvider)
+                .streamReply(
+                  wordId: word.id,
+                  text: text,
+                  history: List.of(_useHistory),
+                )) {
+          if (!mounted) {
+            return;
+          }
+          if (event.type == 'delta') {
+            final delta = event.text ?? '';
+            if (delta.isNotEmpty) {
+              setState(() {
+                _useMessages[assistantIndex] = _UseMessage(
+                  text: _useMessages[assistantIndex].text + delta,
+                  isLearner: false,
+                );
+              });
+              _scrollUseToBottom();
+            }
+          } else if (event.type == 'final' && event.reply != null) {
+            reply = event.reply;
+          } else if (event.type == 'error') {
+            throw ApiException(
+              type: ApiExceptionType.badResponse,
+              message: event.message ?? context.t.practice.useError,
+            );
+          }
+        }
+      } on ApiException catch (error) {
+        if (error.statusCode == 404 || error.statusCode == 405) {
+          reply = await ref
+              .read(practiceRepositoryProvider)
+              .reply(
+                wordId: word.id,
+                text: text,
+                history: List.of(_useHistory),
+              );
+        } else {
+          rethrow;
+        }
+      }
+      final result = reply;
+      if (result == null) {
+        throw const ApiException(
+          type: ApiExceptionType.badResponse,
+          message: 'The practice stream ended before the reply was ready.',
+        );
+      }
       if (!mounted) {
         return;
       }
       setState(() {
         _sessionProgressed = true;
-        _useMessages.add(_UseMessage(text: text, isLearner: true));
-        _useHistory.add(PracticeTurn(role: 'learner', text: text));
-        _useMessages.add(
-          _UseMessage(
-            text: reply.reply,
-            isLearner: false,
-            recast: reply.recast,
-            nativeText: reply.nativeReply,
-            nativeRecast: reply.nativeRecast,
-          ),
+        _useMessages[assistantIndex] = _UseMessage(
+          text: result.reply,
+          isLearner: false,
+          recast: result.recast,
+          nativeText: result.nativeReply,
+          nativeRecast: result.nativeRecast,
         );
-        _useHistory.add(PracticeTurn(role: 'assistant', text: reply.reply));
+        _useHistory.add(PracticeTurn(role: 'learner', text: text));
+        _useHistory.add(PracticeTurn(role: 'assistant', text: result.reply));
         _useTurns += 1;
         _useController.clear();
         _useSending = false;
@@ -1219,6 +1270,9 @@ class _PracticePageState extends ConsumerState<PracticePage> {
         return;
       }
       setState(() {
+        if (_useMessages.length > startIndex) {
+          _useMessages.removeRange(startIndex, _useMessages.length);
+        }
         _useSending = false;
         _useError = context.t.practice.useError;
       });

@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from functools import lru_cache
 from typing import Protocol
 
@@ -69,6 +70,42 @@ SPEC = register(
 )
 
 
+class PracticeStreamAgent(Protocol):
+    async def respond_stream(
+        self,
+        *,
+        word: str,
+        context: str | None,
+        native_language: str,
+        companion_context: str,
+        history: list[dict[str, str]],
+        user_text: str,
+        emit: Callable[[str], Awaitable[None]],
+    ) -> PracticeReplyOut: ...
+
+
+def _practice_prompt(
+    *,
+    word: str,
+    context: str | None,
+    native_language: str,
+    companion_context: str,
+    history: list[dict[str, str]],
+    user_text: str,
+) -> str:
+    lines = [f"Target word: {word}", companion_context]
+    if context:
+        lines.append(f'Learner\'s original context: "{context}"')
+    lines.append(f"Learner's native language: {native_language}")
+    if history:
+        lines.append("Conversation so far:")
+        lines.extend(f"- {item['role']}: {item['text']}" for item in history)
+    else:
+        lines.append("Conversation so far: none")
+    lines.append(f"Learner's latest message: {user_text}")
+    return "\n".join(lines)
+
+
 class PydanticAIPracticeAgent:
     def __init__(self, runtime: AgentRuntime) -> None:
         self._runtime = runtime
@@ -83,19 +120,62 @@ class PydanticAIPracticeAgent:
         history: list[dict[str, str]],
         user_text: str,
     ) -> PracticeReplyOut:
-        lines = [f"Target word: {word}", companion_context]
-        if context:
-            lines.append(f'Learner\'s original context: "{context}"')
-        lines.append(f"Learner's native language: {native_language}")
-        if history:
-            lines.append("Conversation so far:")
-            lines.extend(f"- {item['role']}: {item['text']}" for item in history)
-        else:
-            lines.append("Conversation so far: none")
-        lines.append(f"Learner's latest message: {user_text}")
-        return await self._runtime.run(SPEC, "\n".join(lines))
+        return await self._runtime.run(
+            SPEC,
+            _practice_prompt(
+                word=word,
+                context=context,
+                native_language=native_language,
+                companion_context=companion_context,
+                history=history,
+                user_text=user_text,
+            ),
+        )
+
+
+class PydanticAIPracticeStreamAgent:
+    def __init__(self, runtime: AgentRuntime) -> None:
+        self._runtime = runtime
+
+    async def respond_stream(
+        self,
+        *,
+        word: str,
+        context: str | None,
+        native_language: str,
+        companion_context: str,
+        history: list[dict[str, str]],
+        user_text: str,
+        emit: Callable[[str], Awaitable[None]],
+    ) -> PracticeReplyOut:
+        prompt = _practice_prompt(
+            word=word,
+            context=context,
+            native_language=native_language,
+            companion_context=companion_context,
+            history=history,
+            user_text=user_text,
+        )
+        previous = ""
+
+        async def on_partial(partial: PracticeReplyOut) -> None:
+            nonlocal previous
+            reply = getattr(partial, "reply", None)
+            if not isinstance(reply, str) or not reply.startswith(previous):
+                return
+            delta = reply[len(previous) :]
+            previous = reply
+            if delta:
+                await emit(delta)
+
+        return await self._runtime.stream_partial(SPEC, prompt, on_partial=on_partial)
 
 
 @lru_cache
 def get_practice_agent() -> PracticeAgent:
     return PydanticAIPracticeAgent(get_agent_runtime())
+
+
+@lru_cache
+def get_practice_stream_agent() -> PracticeStreamAgent:
+    return PydanticAIPracticeStreamAgent(get_agent_runtime())

@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from functools import lru_cache
 from typing import Protocol
 
@@ -33,6 +34,14 @@ Conversation style:
   Never force the focus word into every turn.
 - Do not say "today's word", "let's practice", or explain the exercise.
 - Use plain text only. Never use Markdown or bold markers.
+
+Memory:
+- Current facts describe the learner's present state. Use them naturally.
+- If the new message conflicts with a Current fact and the learner did not
+  clearly say they moved or changed, ask one short clarifying question.
+  Do not assume the new value.
+- Use Relevant history only when the learner asks about the past or the current
+  topic makes it relevant. Do not claim to remember facts that are not provided.
 
 Corrections:
 - If the learner's English has a clear error, include a correction.
@@ -136,6 +145,43 @@ SPEC = register(
 )
 
 
+class TalkStreamAgent(Protocol):
+    async def stream(
+        self,
+        *,
+        native_language: str,
+        focus_context: str,
+        learner_context: str,
+        companion_context: str,
+        history: list[dict[str, str]],
+        user_text: str,
+        emit: Callable[[str], Awaitable[None]],
+    ) -> TalkResponse: ...
+
+
+def _talk_prompt(
+    *,
+    native_language: str,
+    focus_context: str,
+    learner_context: str,
+    companion_context: str,
+    history: list[dict[str, str]],
+    user_text: str,
+) -> str:
+    transcript = "\n".join(f"{message['role']}: {message['text']}" for message in history)
+    return (
+        f"Learner native language: {native_language}\n\n"
+        f"{companion_context}\n\n"
+        f"Current focus:\n{focus_context}\n\n"
+        f"Learner context (use only when relevant; do not mention this context or "
+        f"claim perfect memory; keep life experiences separate from practice; never "
+        f"claim mastery from a learning experience):\n"
+        f"{learner_context or '(none)'}\n\n"
+        f"Conversation so far:\n{transcript or '(new conversation)'}\n\n"
+        f"New learner message: {user_text}"
+    )
+
+
 class PydanticAITalkAgent:
     def __init__(self, runtime: AgentRuntime) -> None:
         self._runtime = runtime
@@ -150,24 +196,51 @@ class PydanticAITalkAgent:
         history: list[dict[str, str]],
         user_text: str,
     ) -> TalkResponse:
-        transcript = "\n".join(f"{message['role']}: {message['text']}" for message in history)
-        prompt = (
-            f"Learner native language: {native_language}\n\n"
-            f"{companion_context}\n\n"
-            f"Current focus:\n{focus_context}\n\n"
-            f"Learner context (use only when relevant; do not mention this context or "
-            f"claim perfect memory; keep life experiences separate from practice; never "
-            f"claim mastery from a learning experience):\n"
-            f"{learner_context or '(none)'}\n\n"
-            f"Conversation so far:\n{transcript or '(new conversation)'}\n\n"
-            f"New learner message: {user_text}"
+        prompt = _talk_prompt(
+            native_language=native_language,
+            focus_context=focus_context,
+            learner_context=learner_context,
+            companion_context=companion_context,
+            history=history,
+            user_text=user_text,
         )
         return await self._runtime.run(SPEC, prompt)
+
+
+class PydanticAITalkStreamAgent:
+    def __init__(self, runtime: AgentRuntime) -> None:
+        self._runtime = runtime
+
+    async def stream(
+        self,
+        *,
+        native_language: str,
+        focus_context: str,
+        learner_context: str,
+        companion_context: str,
+        history: list[dict[str, str]],
+        user_text: str,
+        emit: Callable[[str], Awaitable[None]],
+    ) -> TalkResponse:
+        prompt = _talk_prompt(
+            native_language=native_language,
+            focus_context=focus_context,
+            learner_context=learner_context,
+            companion_context=companion_context,
+            history=history,
+            user_text=user_text,
+        )
+        return await self._runtime.stream(SPEC, prompt, on_delta=emit)
 
 
 @lru_cache
 def get_talk_agent() -> TalkAgent:
     return PydanticAITalkAgent(get_agent_runtime())
+
+
+@lru_cache
+def get_talk_stream_agent() -> TalkStreamAgent:
+    return PydanticAITalkStreamAgent(get_agent_runtime())
 
 
 class HelpAgent(Protocol):

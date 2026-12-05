@@ -503,3 +503,47 @@ class DiscoverDto {
     );
   }
 }
+
+class DiscoverStreamEvent {
+  const DiscoverStreamEvent({
+    required this.type,
+    this.kind,
+    this.labelEn,
+    this.labelZh,
+    this.confidence,
+    this.discovery,
+    this.code,
+    this.message,
+  });
+
+  factory DiscoverStreamEvent.fromSse(String type, Map<String, dynamic> data) {
+    return switch (type) {
+      'focus' => DiscoverStreamEvent(
+        type: type,
+        kind: data['kind'] as String?,
+        labelEn: data['label_en'] as String?,
+        labelZh: data['label_zh'] as String?,
+        confidence: (data['confidence'] as num?)?.toDouble(),
+      ),
+      'final' => DiscoverStreamEvent(
+        type: type,
+        discovery: DiscoverDto.fromJson(data),
+      ),
+      'error' => DiscoverStreamEvent(
+        type: type,
+        code: data['code'] as String?,
+        message: data['message'] as String?,
+      ),
+      _ => DiscoverStreamEvent(type: type),
+    };
+  }
+
+  final String type;
+  final String? kind;
+  final String? labelEn;
+  final String? labelZh;
+  final double? confidence;
+  final DiscoverDto? discovery;
+  final String? code;
+  final String? message;
+}

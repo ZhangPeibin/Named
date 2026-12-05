@@ -6,11 +6,12 @@ from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from agents.metrics import render as render_metrics
 from assistant.router import router as assistant_router
 from auth.router import me_router
 from auth.router import router as auth_router
@@ -25,6 +26,7 @@ from discovery.router import router as discovery_router
 from errors import ApiError
 from experience.router import experience_router, history_router
 from experience.worker import experience_worker_loop
+from jobs.worker import agent_job_worker_loop
 from practice.router import router as practice_router
 from progress.router import router as progress_router
 from question.router import router as question_router
@@ -48,20 +50,33 @@ if settings.auth_fixed_code:
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     stop_worker = asyncio.Event()
-    worker = None
+    workers: list[asyncio.Task] = []
     if settings.experience_worker_enabled:
-        worker = asyncio.create_task(
-            experience_worker_loop(
-                stop_worker,
-                interval_seconds=settings.experience_worker_interval_seconds,
+        workers.append(
+            asyncio.create_task(
+                experience_worker_loop(
+                    stop_worker,
+                    interval_seconds=settings.experience_worker_interval_seconds,
+                )
+            )
+        )
+    if settings.agent_jobs_worker_enabled:
+        workers.append(
+            asyncio.create_task(
+                agent_job_worker_loop(
+                    stop_worker,
+                    interval_seconds=settings.agent_jobs_worker_interval_seconds,
+                )
             )
         )
     yield
-    if worker is not None:
+    if workers:
         stop_worker.set()
-        worker.cancel()
-        with suppress(asyncio.CancelledError):
-            await worker
+        for worker in workers:
+            worker.cancel()
+        for worker in workers:
+            with suppress(asyncio.CancelledError):
+                await worker
     await engine.dispose()
 
 
@@ -180,6 +195,14 @@ async def http_error_handler(
     exc: StarletteHTTPException,
 ) -> JSONResponse:
     return _problem(request, exc.status_code, "http_error", str(exc.detail))
+
+
+@app.get("/metrics", include_in_schema=False)
+async def metrics() -> PlainTextResponse:
+    return PlainTextResponse(
+        render_metrics(),
+        media_type="text/plain; version=0.0.4",
+    )
 
 
 @app.get("/health/live", tags=["health"])

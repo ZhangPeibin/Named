@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../../../../core/network/api_exception.dart';
@@ -11,6 +13,12 @@ abstract class PracticeApi {
   Future<PracticeCompleteDto> complete(String wordId);
 
   Future<PracticeReplyDto> reply({
+    required String wordId,
+    required String text,
+    required List<PracticeTurn> history,
+  });
+
+  Stream<PracticeStreamEventDto> streamReply({
     required String wordId,
     required String text,
     required List<PracticeTurn> history,
@@ -65,6 +73,70 @@ class RemotePracticeApi implements PracticeApi {
         throw apiException;
       }
       throw ApiException.fromDioException(error);
+    }
+  }
+
+  @override
+  Stream<PracticeStreamEventDto> streamReply({
+    required String wordId,
+    required String text,
+    required List<PracticeTurn> history,
+  }) async* {
+    try {
+      final response = await _dio.post<ResponseBody>(
+        '/api/v1/practice/$wordId/reply/stream',
+        data: {
+          'text': text,
+          'history': history.map((turn) => turn.toJson()).toList(),
+        },
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(seconds: 60),
+          headers: const {Headers.acceptHeader: 'text/event-stream'},
+        ),
+      );
+      final body = response.data;
+      if (body == null) {
+        throw const ApiException(
+          type: ApiExceptionType.badResponse,
+          message: 'Practice stream response was empty',
+        );
+      }
+      String? eventName;
+      final dataLines = <String>[];
+      await for (final line
+          in body.stream
+              .cast<List<int>>()
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        if (line.isEmpty) {
+          if (eventName != null && dataLines.isNotEmpty) {
+            final decoded = jsonDecode(dataLines.join('\n'));
+            if (decoded is Map<String, dynamic>) {
+              yield PracticeStreamEventDto.fromSse(eventName, decoded);
+            }
+          }
+          eventName = null;
+          dataLines.clear();
+          continue;
+        }
+        if (line.startsWith('event:')) {
+          eventName = line.substring(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.add(line.substring(5).trimLeft());
+        }
+      }
+    } on DioException catch (error) {
+      final apiException = error.error;
+      if (apiException is ApiException) {
+        throw apiException;
+      }
+      throw ApiException.fromDioException(error);
+    } on FormatException catch (error) {
+      throw ApiException(
+        type: ApiExceptionType.badResponse,
+        message: error.message,
+      );
     }
   }
 
@@ -136,6 +208,21 @@ class MockPracticeApi implements PracticeApi {
   @override
   Future<PracticeCompleteDto> complete(String wordId) async {
     return PracticeCompleteDto(wordId: wordId, practiceCount: 1);
+  }
+
+  @override
+  Stream<PracticeStreamEventDto> streamReply({
+    required String wordId,
+    required String text,
+    required List<PracticeTurn> history,
+  }) async* {
+    final reply = await this.reply(
+      wordId: wordId,
+      text: text,
+      history: history,
+    );
+    yield PracticeStreamEventDto(type: 'final', reply: reply);
+    yield const PracticeStreamEventDto(type: 'done');
   }
 
   @override

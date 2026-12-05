@@ -6,9 +6,16 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agents.cache import content_cache, make_cache_key, normalize_input
 from clock import utcnow
 from config import Settings
 from experience.context import get_experience_context
+from memory.facts import (
+    format_current_fact,
+    format_history_fact,
+    get_current_facts,
+    get_relevant_history,
+)
 from memory.service import get_boundary_terms, get_memory_context, get_word_memory_context
 from models import MemoryItem, SoulProfile
 from talk.errors import get_error_profile_context
@@ -16,6 +23,8 @@ from talk.errors import get_error_profile_context
 MAX_LEARNER_CONTEXT_CHARS = 1800
 
 _ABOUT_HEADER = "About the learner:"
+_CURRENT_FACTS_HEADER = "Current facts:"
+_HISTORY_HEADER = "Relevant history:"
 _WORDS_HEADER = "Word encounters:"
 _LEARNED_HEADER = "Learned patterns and memories:"
 _ERRORS_HEADER = "Recurring errors:"
@@ -129,6 +138,20 @@ async def build_learner_context(
     now: datetime | None = None,
 ) -> str:
     current_time = now or utcnow()
+    profile = await session.get(SoulProfile, account_id)
+    context_version = profile.context_version if profile is not None else 0
+    cache_key = make_cache_key(
+        agent="learner_context",
+        prompt="v1",
+        model="none",
+        normalized_input=normalize_input(
+            f"{account_id}|{context_version}|{int(use_memory)}|{focus_context}|{user_text}"
+        ),
+    )
+    cached = await content_cache.get(session, cache_key, now=current_time)
+    if cached is not None:
+        return str(cached.get("text", ""))
+
     seen: set[str] = set()
     sections: list[tuple[str, list[str]]] = []
     boundaries = await get_boundary_terms(session, account_id)
@@ -136,6 +159,29 @@ async def build_learner_context(
     about = await _about_lines(session, account_id) if use_memory else []
     about = _apply_boundaries(about, boundaries)
     sections.append((_ABOUT_HEADER, _dedupe_lines(about, seen)))
+
+    current_rows = (
+        await get_current_facts(session, account_id, now=current_time) if use_memory else []
+    )
+    current_facts = [format_current_fact(row) for row in current_rows]
+    current_facts = _apply_boundaries(current_facts, boundaries)
+    sections.append((_CURRENT_FACTS_HEADER, _dedupe_lines(current_facts, seen)))
+
+    history = (
+        [
+            format_history_fact(row)
+            for row in await get_relevant_history(
+                session,
+                account_id,
+                query=f"{focus_context} {user_text}",
+                now=current_time,
+            )
+        ]
+        if use_memory
+        else []
+    )
+    history = _apply_boundaries(history, boundaries)
+    sections.append((_HISTORY_HEADER, _dedupe_lines(history, seen)))
 
     words = _split_lines(await get_word_memory_context(session, account_id, now=current_time))
     words = _apply_boundaries(words, boundaries)
@@ -173,4 +219,15 @@ async def build_learner_context(
     experiences = _apply_boundaries(experiences, boundaries)
     sections.append((_EXPERIENCES_HEADER, _dedupe_lines(experiences, seen)))
 
-    return _render_sections(sections, MAX_LEARNER_CONTEXT_CHARS)
+    text = _render_sections(sections, MAX_LEARNER_CONTEXT_CHARS)
+    await content_cache.put(
+        session,
+        cache_key,
+        agent="learner_context",
+        prompt="v1",
+        model="none",
+        payload={"text": text},
+        ttl_seconds=60,
+        now=current_time,
+    )
+    return text

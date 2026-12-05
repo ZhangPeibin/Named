@@ -141,6 +141,17 @@ class MessageOut(BaseModel):
     created_at: datetime
 
 
+class MessageAudioChunkOut(BaseModel):
+    sequence: int
+    text: str
+    audio: SpeechAudioOut
+
+
+class MessageAudioPlaylistOut(BaseModel):
+    message_id: str
+    chunks: list[MessageAudioChunkOut]
+
+
 class ConversationOut(BaseModel):
     id: str
     title: str

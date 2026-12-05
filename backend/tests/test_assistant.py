@@ -6,6 +6,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from agents.cache import content_cache
 from assistant.agent import AgentFailed, get_intent_agent
 from assistant.schemas import AssistantIntentOut
 from config import Settings, get_settings
@@ -69,10 +70,12 @@ async def assistant_client(agent: FakeIntentAgent):
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_intent_agent] = lambda: agent
 
+    content_cache.clear()
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             yield client, sender
     finally:
+        content_cache.clear()
         app.dependency_overrides.clear()
         await engine.dispose()
 
@@ -194,3 +197,21 @@ async def test_route_maps_agent_failure(assistant_env) -> None:
 
     assert response.status_code == 502
     assert response.json()["code"] == "agent_failed"
+
+
+@pytest.mark.asyncio
+async def test_route_caches_repeated_text(assistant_env) -> None:
+    http, sender, agent = assistant_env
+    verified = await request_and_verify(http, sender, "cache@example.com")
+    headers = bearer(verified["session_token"])
+
+    for _ in range(2):
+        response = await http.post(
+            "/api/v1/assistant/route",
+            headers=headers,
+            json={"text": "review words"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["intent"] == "open_words"
+
+    assert agent.calls == ["review words"]
