@@ -53,7 +53,7 @@ def test_daily_passage_word_budget() -> None:
         target_words=[],
         question=None,
     )
-    assert any("outside 150-350" in error for error in validate_output("daily_read", output))
+    assert any("outside 120-400" in error for error in validate_output("daily_read", output))
 
 
 def test_sentence_chunk_limit() -> None:

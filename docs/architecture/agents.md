@@ -50,7 +50,7 @@ Named 的产品核心不是“聊天框”，而是把学习者看到的、说�
 | `question` | `question-v2` | `POST /api/v1/questions`、`/{id}/messages` | 回答 + 例子 + 母语解释 + 追问建议 | 是 | 问题线程、消息 |
 | `sentence` | `sentence-v1` | `POST /api/v1/sentences/lookup` | 自然英文 + 语法 + chunk + 关键词 | 是 | 无（客户端缓存音频） |
 | `practice` | `practice-v1` | `POST /api/v1/practice/{word_id}/reply` | 回复 + recast + 母语解释 | 是 | 无（进度走另一个接口） |
-| `daily_read` | 内联 prompt，无版本 | `GET /api/v1/daily/read` | 标题 + 文章 + 目标词 + 问题 | 是 | DailyReading、timed TTS |
+| `daily_read` | `daily-read-v2` | `GET /api/v1/daily/read` | 标题 + 文章 + 目标词 + 问题 | 是 | DailyReading、timed TTS |
 | `daily_translation` | 内联 prompt，无版本 | `GET /api/v1/daily/read/translation` | 逐句翻译 | 是 | translation_json |
 
 ---
@@ -931,7 +931,8 @@ and read again.
 Requirements:
 - Use 220-320 words of simple, natural A2-B1 English.
 - Use every target word naturally. Do not force awkward sentences.
-- Write 6-10 short sentences.
+- Write 12-16 short sentences, about 20 words each.
+- The passage must be 220-320 words. Count the words before returning.
 - Open with a concrete image, small question, or hint of tension.
 - Include one small turn, discovery, or change; do not explain a moral.
 - Use at least two concrete sensory details.
