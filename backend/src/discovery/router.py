@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile,
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
+from agents.rollout import require_stream_canary
 from auth.router import CurrentAuthDep, SessionDep, SettingsDep
 from discovery.agent import (
     DiscoveryAgent,
@@ -116,6 +117,8 @@ async def stream_create(
     text: Annotated[str, Form()],
     context: Annotated[str | None, Form()] = None,
 ) -> StreamingResponse:
+    require_stream_canary("discovery.stream", current.account.id, settings)
+
     async def events():
         try:
             async for event, data in stream_text_discovery(

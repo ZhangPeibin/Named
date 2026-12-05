@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
+from agents.rollout import require_stream_canary
 from auth.router import CurrentAuthDep, SessionDep, SettingsDep
 from daily.agent import (
     DailyReadAgent,
@@ -83,6 +84,8 @@ async def stream_daily_reading(
     _: TalkRateLimitDep,
     reading_date: Annotated[str | None, Query(alias="date")] = None,
 ) -> StreamingResponse:
+    require_stream_canary("daily.stream", current.account.id, settings)
+
     async def events():
         try:
             async for event, data in stream_daily_read(

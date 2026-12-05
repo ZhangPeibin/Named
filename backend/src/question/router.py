@@ -3,7 +3,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
 
-from auth.router import CurrentAuthDep, SessionDep
+from agents.rollout import require_stream_canary
+from auth.router import CurrentAuthDep, SessionDep, SettingsDep
 from errors import ApiError
 from question.agent import (
     QuestionAgent,
@@ -58,9 +59,12 @@ async def stream_question(
     payload: QuestionAskIn,
     current: CurrentAuthDep,
     session: SessionDep,
+    settings: SettingsDep,
     agent: QuestionStreamAgentDep,
     _: TalkRateLimitDep,
 ) -> StreamingResponse:
+    require_stream_canary("question.stream", current.account.id, settings)
+
     async def events():
         try:
             async for event, data in stream_ask_question(

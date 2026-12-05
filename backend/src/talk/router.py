@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
 
+from agents.rollout import require_stream_canary
 from auth.router import CurrentAuthDep, SessionDep, SettingsDep
 from errors import ApiError
 from jobs.queue import enqueue_job
@@ -184,6 +185,8 @@ async def post_message_stream(
     speech_service: SpeechAudioServiceDep,
     _: TalkRateLimitDep,
 ) -> StreamingResponse:
+    require_stream_canary("talk.stream", current.account.id, settings)
+
     async def events():
         try:
             async for event, data in stream_turn(

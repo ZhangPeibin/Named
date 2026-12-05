@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
+from agents.rollout import require_stream_canary
 from auth.router import CurrentAuthDep, SessionDep, SettingsDep
 from errors import ApiError
 from practice.agent import (
@@ -59,6 +60,8 @@ async def reply_stream(
     settings: SettingsDep,
     agent: PracticeStreamAgentDep,
 ) -> StreamingResponse:
+    require_stream_canary("practice.stream", current.account.id, settings)
+
     async def events():
         try:
             async for event, data in stream_practice_reply(

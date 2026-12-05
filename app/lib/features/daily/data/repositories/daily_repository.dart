@@ -15,25 +15,33 @@ class DailyRepository {
   Stream<DailyRead> streamToday({DateTime? date}) async* {
     var passage = '';
     final now = DateTime.now();
-    await for (final event in _api.streamToday(date: date)) {
-      if (event.type == 'delta') {
-        passage += event.text ?? '';
-        yield DailyRead(
-          date: date ?? now,
-          title: '',
-          passage: passage,
-          targetWords: const [],
-          question: null,
-          audioUrl: null,
-        );
-      } else if (event.type == 'final' && event.read != null) {
-        yield event.read!.toDomain();
-      } else if (event.type == 'error') {
-        throw ApiException(
-          type: ApiExceptionType.badResponse,
-          message: event.message ?? 'The daily stream failed.',
-        );
+    try {
+      await for (final event in _api.streamToday(date: date)) {
+        if (event.type == 'delta') {
+          passage += event.text ?? '';
+          yield DailyRead(
+            date: date ?? now,
+            title: '',
+            passage: passage,
+            targetWords: const [],
+            question: null,
+            audioUrl: null,
+          );
+        } else if (event.type == 'final' && event.read != null) {
+          yield event.read!.toDomain();
+        } else if (event.type == 'error') {
+          throw ApiException(
+            type: ApiExceptionType.badResponse,
+            message: event.message ?? 'The daily stream failed.',
+          );
+        }
       }
+    } on ApiException catch (error) {
+      if (error.statusCode == 404 || error.statusCode == 405) {
+        yield await fetchToday(date: date);
+        return;
+      }
+      rethrow;
     }
   }
 
