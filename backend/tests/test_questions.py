@@ -4,7 +4,7 @@ from test_discovery import FakeDiscoveryAgent, FakeTTSProvider, request_and_veri
 from test_talk import FakeTalkAgent, talk_client
 
 from main import app
-from question.agent import get_question_agent
+from question.agent import get_question_agent, get_question_stream_agent
 from question.schemas import QuestionAgentOutput
 
 
@@ -143,3 +143,69 @@ async def test_questions_require_auth(question_env) -> None:
     http, _, _ = question_env
     response = await http.get("/api/v1/questions")
     assert response.status_code == 401
+
+
+class FakeQuestionStreamAgent:
+    def __init__(self, output: QuestionAgentOutput) -> None:
+        self.output = output
+        self.calls: list[str] = []
+
+    async def ask_stream(
+        self,
+        *,
+        text: str,
+        native_language: str,
+        companion_context: str,
+        context_type: str | None = None,
+        context_quote: str | None = None,
+        history: list[dict[str, str]] | None = None,
+        emit,
+    ) -> QuestionAgentOutput:
+        self.calls.append(text)
+        for chunk in ("Simple ", "answer ", "here."):
+            await emit(chunk)
+        return QuestionAgentOutput(
+            answer="Simple answer here.",
+            example="A short example.",
+            native_explanation="Native explanation.",
+            confidence="high",
+            follow_up_suggestions=[],
+        )
+
+
+@pytest.mark.asyncio
+async def test_question_sse_streams_answer_and_final(question_env) -> None:
+    http, sender, _ = question_env
+    stream_agent = FakeQuestionStreamAgent(
+        QuestionAgentOutput(
+            answer="Simple answer here.",
+            example=None,
+            native_explanation="Native explanation.",
+            confidence="high",
+            follow_up_suggestions=[],
+        )
+    )
+    app.dependency_overrides[get_question_stream_agent] = lambda: stream_agent
+    try:
+        verified = await request_and_verify(http, sender, "question-stream@example.com")
+        headers = headers_for(verified)
+
+        body = ""
+        async with http.stream(
+            "POST",
+            "/api/v1/questions/stream",
+            headers=headers,
+            json={"text": "Why is would used here?"},
+        ) as response:
+            assert response.status_code == 200, response.text
+            async for chunk in response.aiter_text():
+                body += chunk
+
+        assert "event: meta" in body
+        assert "event: delta" in body
+        assert "Simple " in body
+        assert "event: final" in body
+        assert "event: done" in body
+        assert stream_agent.calls == ["Why is would used here?"]
+    finally:
+        app.dependency_overrides.pop(get_question_stream_agent, None)

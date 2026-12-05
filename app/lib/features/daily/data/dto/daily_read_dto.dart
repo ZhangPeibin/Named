@@ -107,3 +107,35 @@ class DailyCompletionDto {
     );
   }
 }
+
+class DailyStreamEventDto {
+  const DailyStreamEventDto({
+    required this.type,
+    this.text,
+    this.read,
+    this.code,
+    this.message,
+  });
+
+  factory DailyStreamEventDto.fromSse(String type, Map<String, dynamic> data) {
+    return switch (type) {
+      'delta' => DailyStreamEventDto(type: type, text: data['text'] as String?),
+      'final' => DailyStreamEventDto(
+        type: type,
+        read: DailyReadDto.fromJson(data),
+      ),
+      'error' => DailyStreamEventDto(
+        type: type,
+        code: data['code'] as String?,
+        message: data['message'] as String?,
+      ),
+      _ => DailyStreamEventDto(type: type),
+    };
+  }
+
+  final String type;
+  final String? text;
+  final DailyReadDto? read;
+  final String? code;
+  final String? message;
+}

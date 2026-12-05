@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from functools import lru_cache
 from typing import Protocol
 
@@ -130,6 +131,31 @@ SPEC = register(
 )
 
 
+class DiscoveryStreamAgent(Protocol):
+    async def analyze_stream(
+        self,
+        text: str,
+        native_language: str,
+        *,
+        context: str | None = None,
+        emit: Callable[[DiscoveryAgentOutput], Awaitable[None]],
+    ) -> DiscoveryAgentOutput: ...
+
+
+def _discovery_prompt(
+    text: str,
+    native_language: str,
+    context: str | None,
+    confirmed_label: str | None,
+) -> str:
+    return (
+        f"Learner input: {text or '(image only)'}\n"
+        f"Learner native language: {native_language}\n"
+        f"Optional context: {context or '(none)'}\n"
+        f"Confirmed English label: {confirmed_label or '(not confirmed)'}"
+    )
+
+
 class PydanticAIDiscoveryAgent:
     def __init__(self, runtime: AgentRuntime) -> None:
         self._runtime = runtime
@@ -143,12 +169,7 @@ class PydanticAIDiscoveryAgent:
         image: bytes | None = None,
         image_media_type: str | None = None,
     ) -> DiscoveryAgentOutput:
-        prompt = (
-            f"Learner input: {text or '(image only)'}\n"
-            f"Learner native language: {native_language}\n"
-            f"Optional context: {context or '(none)'}\n"
-            f"Confirmed English label: {confirmed_label or '(not confirmed)'}"
-        )
+        prompt = _discovery_prompt(text, native_language, context, confirmed_label)
         content: list = []
         if image is not None:
             content.append(BinaryContent(data=image, media_type=image_media_type or "image/jpeg"))
@@ -156,6 +177,27 @@ class PydanticAIDiscoveryAgent:
         return await self._runtime.run(SPEC, content)
 
 
+class PydanticAIDiscoveryStreamAgent:
+    def __init__(self, runtime: AgentRuntime) -> None:
+        self._runtime = runtime
+
+    async def analyze_stream(
+        self,
+        text: str,
+        native_language: str,
+        *,
+        context: str | None = None,
+        emit: Callable[[DiscoveryAgentOutput], Awaitable[None]],
+    ) -> DiscoveryAgentOutput:
+        prompt = _discovery_prompt(text, native_language, context, None)
+        return await self._runtime.stream_partial(SPEC, prompt, on_partial=emit)
+
+
 @lru_cache
 def get_discovery_agent() -> DiscoveryAgent:
     return PydanticAIDiscoveryAgent(get_agent_runtime())
+
+
+@lru_cache
+def get_discovery_stream_agent() -> DiscoveryStreamAgent:
+    return PydanticAIDiscoveryStreamAgent(get_agent_runtime())

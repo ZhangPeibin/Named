@@ -79,3 +79,19 @@ class QuestionThreadSummary {
   final String lastText;
   final DateTime updatedAt;
 }
+
+class QuestionStreamEvent {
+  const QuestionStreamEvent({
+    required this.type,
+    this.text,
+    this.thread,
+    this.code,
+    this.message,
+  });
+
+  final String type;
+  final String? text;
+  final QuestionThread? thread;
+  final String? code;
+  final String? message;
+}

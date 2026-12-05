@@ -25,6 +25,16 @@ class TalkRepository {
     return (await _api.openConversation(conversationId)).toDomain();
   }
 
+  Future<TalkAudio> fetchMessageAudio({
+    required String conversationId,
+    required String messageId,
+  }) async {
+    return (await _api.fetchMessageAudio(
+      conversationId: conversationId,
+      messageId: messageId,
+    )).toDomain();
+  }
+
   Future<Conversation> setUseMemory({
     required String conversationId,
     required bool useMemory,
@@ -55,5 +65,17 @@ class TalkRepository {
       text: text,
       clientMessageId: clientMessageId,
     )).toDomain();
+  }
+
+  Stream<TalkStreamEvent> streamMessage({
+    required String conversationId,
+    required String text,
+    required String clientMessageId,
+  }) {
+    return _api.streamMessage(
+      conversationId: conversationId,
+      text: text,
+      clientMessageId: clientMessageId,
+    );
   }
 }

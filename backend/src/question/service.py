@@ -1,3 +1,7 @@
+import asyncio
+from collections.abc import AsyncIterator
+from typing import Any
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -6,9 +10,11 @@ from clock import utcnow
 from companion.context import format_companion_context
 from companion.service import get_companion
 from errors import ApiError
+from jobs.queue import enqueue_job
 from models import QuestionMessage, QuestionThread, SoulProfile
-from question.agent import QuestionAgent
+from question.agent import QuestionAgent, QuestionStreamAgent
 from question.schemas import (
+    QuestionAgentOutput,
     QuestionContextIn,
     QuestionMessageOut,
     QuestionThreadOut,
@@ -129,6 +135,59 @@ async def _run_agent(
         ) from exc
 
 
+async def _persist_ask(
+    session: AsyncSession,
+    *,
+    account_id: str,
+    text: str,
+    context_type: str | None,
+    context_ref: str | None,
+    context_quote: str | None,
+    result: QuestionAgentOutput,
+) -> QuestionThreadOut:
+    thread = QuestionThread(
+        account_id=account_id,
+        title=text.strip()[:200],
+        context_type=context_type,
+        context_ref=context_ref,
+        context_quote=context_quote,
+    )
+    session.add(thread)
+    await session.flush()
+    user_message = QuestionMessage(
+        thread_id=thread.id,
+        role="user",
+        sequence=1,
+        text=text,
+    )
+    session.add_all(
+        [
+            user_message,
+            QuestionMessage(
+                thread_id=thread.id,
+                role="assistant",
+                sequence=2,
+                text=result.answer,
+                example=result.example,
+                native_explanation=result.native_explanation,
+                confidence=result.confidence,
+                suggestions_json=result.follow_up_suggestions,
+            ),
+        ]
+    )
+    await session.flush()
+    await enqueue_job(
+        session,
+        "memory.extract",
+        account_id=account_id,
+        payload={"text": text, "source_id": user_message.id},
+        idempotency_key=f"memory:{user_message.id}",
+    )
+    await session.commit()
+    await session.refresh(thread)
+    return _thread_out(thread, await _messages(session, thread.id))
+
+
 async def ask_question(
     session: AsyncSession,
     *,
@@ -153,38 +212,85 @@ async def ask_question(
         context_quote=context_quote,
         history=[],
     )
-    thread = QuestionThread(
+    return await _persist_ask(
+        session,
         account_id=account_id,
-        title=text.strip()[:200],
+        text=text,
         context_type=context_type,
         context_ref=context_ref,
         context_quote=context_quote,
+        result=result,
     )
-    session.add(thread)
-    await session.flush()
-    session.add_all(
-        [
-            QuestionMessage(
-                thread_id=thread.id,
-                role="user",
-                sequence=1,
+
+
+async def stream_ask_question(
+    session: AsyncSession,
+    *,
+    account_id: str,
+    text: str,
+    context: QuestionContextIn | None,
+    agent: QuestionStreamAgent,
+) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+    native_language = await _native_language(session, account_id)
+    context_type = context.type if context is not None else None
+    context_ref = context.ref if context is not None else None
+    context_quote = context.quote if context is not None else None
+    if context_type == "none":
+        context_type = None
+    companion_context = await _companion_context(session, account_id)
+
+    yield "meta", {"text": text}
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+    async def on_delta(delta: str) -> None:
+        await queue.put(delta)
+
+    async def run() -> QuestionAgentOutput:
+        try:
+            return await agent.ask_stream(
                 text=text,
-            ),
-            QuestionMessage(
-                thread_id=thread.id,
-                role="assistant",
-                sequence=2,
-                text=result.answer,
-                example=result.example,
-                native_explanation=result.native_explanation,
-                confidence=result.confidence,
-                suggestions_json=result.follow_up_suggestions,
-            ),
-        ]
+                native_language=native_language,
+                companion_context=companion_context,
+                context_type=context_type,
+                context_quote=context_quote,
+                history=[],
+                emit=on_delta,
+            )
+        finally:
+            await queue.put(None)
+
+    task = asyncio.create_task(run())
+    try:
+        while True:
+            delta = await queue.get()
+            if delta is None:
+                break
+            yield "delta", {"text": delta}
+        result = await task
+    except Exception:
+        yield (
+            "error",
+            {
+                "code": "question_stream_failed",
+                "message": "The question stream failed.",
+            },
+        )
+        return
+    finally:
+        if not task.done():
+            task.cancel()
+
+    thread = await _persist_ask(
+        session,
+        account_id=account_id,
+        text=text,
+        context_type=context_type,
+        context_ref=context_ref,
+        context_quote=context_quote,
+        result=result,
     )
-    await session.commit()
-    await session.refresh(thread)
-    return _thread_out(thread, await _messages(session, thread.id))
+    yield "final", thread.model_dump(mode="json")
+    yield "done", {}
 
 
 async def follow_up(
@@ -212,14 +318,15 @@ async def follow_up(
         history=_history(messages),
     )
     next_sequence = max((message.sequence for message in messages), default=0) + 1
+    user_message = QuestionMessage(
+        thread_id=thread.id,
+        role="user",
+        sequence=next_sequence,
+        text=text,
+    )
     session.add_all(
         [
-            QuestionMessage(
-                thread_id=thread.id,
-                role="user",
-                sequence=next_sequence,
-                text=text,
-            ),
+            user_message,
             QuestionMessage(
                 thread_id=thread.id,
                 role="assistant",
@@ -234,6 +341,14 @@ async def follow_up(
     )
     thread.updated_at = utcnow()
     session.add(thread)
+    await session.flush()
+    await enqueue_job(
+        session,
+        "memory.extract",
+        account_id=account_id,
+        payload={"text": text, "source_id": user_message.id},
+        idempotency_key=f"memory:{user_message.id}",
+    )
     await session.commit()
     await session.refresh(thread)
     return _thread_out(thread, await _messages(session, thread.id))

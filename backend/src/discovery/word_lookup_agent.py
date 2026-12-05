@@ -4,7 +4,7 @@ from typing import Protocol
 from pydantic import BaseModel, Field
 
 from agents import AgentFailed as AgentFailed
-from agents import AgentRuntime, AgentSpec, get_agent_runtime, register
+from agents import AgentRuntime, AgentSpec, get_fast_agent_runtime, register
 
 
 class WordLookupOutput(BaseModel):
@@ -53,4 +53,4 @@ class PydanticAIWordLookupAgent:
 
 @lru_cache
 def get_word_lookup_agent() -> WordLookupAgent:
-    return PydanticAIWordLookupAgent(get_agent_runtime())
+    return PydanticAIWordLookupAgent(get_fast_agent_runtime())

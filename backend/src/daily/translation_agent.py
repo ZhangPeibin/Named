@@ -1,12 +1,12 @@
 from functools import lru_cache
 from typing import Protocol
 
-from pydantic_ai import Agent
-
-from ai import AINotConfigured, build_model, build_model_settings
-from config import Settings, get_settings
+from agents import AgentFailed, AgentRuntime, AgentSpec, get_agent_runtime, register
+from ai import AINotConfigured
 from daily.schemas import DailyTranslationAgentOutput
 from errors import ApiError
+
+TranslationFailed = AgentFailed
 
 
 class DailyTranslationAgent(Protocol):
@@ -16,10 +16,6 @@ class DailyTranslationAgent(Protocol):
         sentences: list[str],
         native_language: str,
     ) -> list[str]: ...
-
-
-class TranslationFailed(Exception):
-    pass
 
 
 SYSTEM_PROMPT = """
@@ -35,14 +31,21 @@ Rules:
 """.strip()
 
 
+SPEC = register(
+    AgentSpec(
+        name="daily_translation",
+        prompt_version="daily-translation-v1",
+        system_prompt=SYSTEM_PROMPT,
+        output_type=DailyTranslationAgentOutput,
+        error_code="daily_translation_failed",
+        error_message="The daily translation agent failed.",
+    )
+)
+
+
 class PydanticAIDailyTranslationAgent:
-    def __init__(self, settings: Settings) -> None:
-        self._agent = Agent(
-            build_model(settings),
-            output_type=DailyTranslationAgentOutput,
-            system_prompt=SYSTEM_PROMPT,
-            model_settings=build_model_settings(settings),
-        )
+    def __init__(self, runtime: AgentRuntime) -> None:
+        self._runtime = runtime
 
     async def translate(
         self,
@@ -52,18 +55,14 @@ class PydanticAIDailyTranslationAgent:
     ) -> list[str]:
         numbered = "\n".join(f"{index + 1}. {sentence}" for index, sentence in enumerate(sentences))
         prompt = f"Learner native language: {native_language}\nSentences:\n{numbered}"
-        try:
-            result = await self._agent.run(prompt)
-        except Exception as exc:
-            raise TranslationFailed(str(exc)) from exc
-        return result.output.translations
+        result = await self._runtime.run(SPEC, prompt)
+        return result.translations
 
 
 @lru_cache
 def get_daily_translation_agent() -> DailyTranslationAgent:
-    settings = get_settings()
     try:
-        return PydanticAIDailyTranslationAgent(settings)
+        return PydanticAIDailyTranslationAgent(get_agent_runtime())
     except AINotConfigured as exc:
         raise ApiError(
             "AI provider is not configured.",

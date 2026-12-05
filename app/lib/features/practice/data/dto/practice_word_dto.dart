@@ -101,3 +101,41 @@ class PracticeReplyDto {
     );
   }
 }
+
+class PracticeStreamEventDto {
+  const PracticeStreamEventDto({
+    required this.type,
+    this.text,
+    this.reply,
+    this.code,
+    this.message,
+  });
+
+  factory PracticeStreamEventDto.fromSse(
+    String type,
+    Map<String, dynamic> data,
+  ) {
+    return switch (type) {
+      'delta' => PracticeStreamEventDto(
+        type: type,
+        text: data['text'] as String?,
+      ),
+      'final' => PracticeStreamEventDto(
+        type: type,
+        reply: PracticeReplyDto.fromJson(data),
+      ),
+      'error' => PracticeStreamEventDto(
+        type: type,
+        code: data['code'] as String?,
+        message: data['message'] as String?,
+      ),
+      _ => PracticeStreamEventDto(type: type),
+    };
+  }
+
+  final String type;
+  final String? text;
+  final PracticeReplyDto? reply;
+  final String? code;
+  final String? message;
+}

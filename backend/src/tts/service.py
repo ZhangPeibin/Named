@@ -153,9 +153,31 @@ class SpeechAudioService:
     def _url(self, object_key: str) -> str:
         return f"{self.settings.media_url_prefix.rstrip('/')}/{object_key}"
 
+    def url_for_key(self, object_key: str) -> str:
+        return self._url(object_key)
+
     def _expires_at(self):
         ttl = self.settings.talk_audio_ttl_seconds
         return utcnow() + timedelta(seconds=ttl) if ttl > 0 else None
+
+    async def cached(
+        self,
+        session: AsyncSession,
+        text: str,
+        voice: str | None = None,
+    ) -> tuple[SpeechAudioOut, str] | None:
+        voice_id = voice or self.settings.tts_voice_talk
+        cache_key = self._cache_key(text, voice_id)
+        now = utcnow()
+        row = await session.scalar(select(TTSAudio).where(TTSAudio.cache_key == cache_key))
+        if (
+            row is not None
+            and row.expires_at is not None
+            and row.expires_at > now
+            and await self.store.exists(row.object_key)
+        ):
+            return SpeechAudioOut(url=self._url(row.object_key), status="ready"), row.object_key
+        return None
 
     async def synthesize(
         self,
@@ -165,20 +187,12 @@ class SpeechAudioService:
     ) -> tuple[SpeechAudioOut, str | None]:
         voice_id = voice or self.settings.tts_voice_talk
         cache_key = self._cache_key(text, voice_id)
-        now = utcnow()
+
+        cached = await self.cached(session, text, voice)
+        if cached is not None:
+            return cached
 
         row = await session.scalar(select(TTSAudio).where(TTSAudio.cache_key == cache_key))
-        if (
-            row is not None
-            and row.expires_at is not None
-            and row.expires_at > now
-            and await self.store.exists(row.object_key)
-        ):
-            return (
-                SpeechAudioOut(url=self._url(row.object_key), status="ready"),
-                row.object_key,
-            )
-
         try:
             result = await self.provider.synthesize(
                 text,

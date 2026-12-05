@@ -48,20 +48,50 @@ def _build_model(model_id: str, settings: Settings):
     return model_id
 
 
+def _with_fallback(settings: Settings, primary, primary_id: str):
+    fallback_id = settings.ai_fallback_model
+    if not fallback_id or fallback_id == primary_id:
+        return primary
+    try:
+        fallback = _build_model(fallback_id, settings)
+    except AINotConfigured:
+        return primary
+    from pydantic_ai.models.fallback import FallbackModel
+
+    return FallbackModel(primary, fallback)
+
+
 def build_model(settings: Settings):
-    return _build_model(settings.ai_model, settings)
+    return _with_fallback(
+        settings,
+        _build_model(settings.ai_model, settings),
+        settings.ai_model,
+    )
+
+
+def build_fast_model(settings: Settings):
+    model_id = settings.ai_fast_model or settings.ai_model
+    return _with_fallback(settings, _build_model(model_id, settings), model_id)
 
 
 def build_vision_model(settings: Settings):
     return _build_model(settings.ai_vision_model, settings)
 
 
-def build_model_settings(settings: Settings):
-    if settings.ai_model.startswith("deepseek:"):
+def _model_settings(model_id: str):
+    if model_id.startswith("deepseek:"):
         from pydantic_ai.models.openai import OpenAIChatModelSettings
 
         return OpenAIChatModelSettings(thinking=False)
     return None
+
+
+def build_model_settings(settings: Settings):
+    return _model_settings(settings.ai_model)
+
+
+def build_fast_model_settings(settings: Settings):
+    return _model_settings(settings.ai_fast_model or settings.ai_model)
 
 
 def build_vision_model_settings(settings: Settings):

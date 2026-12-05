@@ -25,4 +25,24 @@ class PracticeRepository {
       history: history,
     )).toDomain();
   }
+
+  Stream<PracticeStreamEvent> streamReply({
+    required String wordId,
+    required String text,
+    required List<PracticeTurn> history,
+  }) async* {
+    await for (final event in _api.streamReply(
+      wordId: wordId,
+      text: text,
+      history: history,
+    )) {
+      yield PracticeStreamEvent(
+        type: event.type,
+        text: event.text,
+        reply: event.reply?.toDomain(),
+        code: event.code,
+        message: event.message,
+      );
+    }
+  }
 }

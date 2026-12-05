@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from clock import utcnow
 from errors import ApiError
-from memory.service import memory_key
+from memory.service import bump_context_version, memory_key
 from models import MemoryItem, SoulProfile
 from soul.schemas import InitialSoul, SoulItemCreate, SoulItemUpdate, SoulUpdate
 
@@ -95,6 +95,7 @@ async def update_soul(
         profile.auto_extract = payload.auto_extract
 
     profile.updated_at = utcnow()
+    await bump_context_version(session, account_id)
     await session.commit()
     return await get_soul(session, account_id)
 
@@ -120,6 +121,7 @@ async def create_item(
         valid_from=utcnow(),
     )
     session.add(item)
+    await bump_context_version(session, account_id)
     await session.commit()
     await session.refresh(item)
     return item
@@ -159,6 +161,7 @@ async def update_item(
 
     item.canonical_key = memory_key(item.kind, item.text)
     item.updated_at = utcnow()
+    await bump_context_version(session, account_id)
     await session.commit()
     await session.refresh(item)
     return item
@@ -167,4 +170,5 @@ async def update_item(
 async def delete_item(session: AsyncSession, account_id: str, item_id: str) -> None:
     item = await _get_item(session, account_id, item_id)
     item.deleted_at = utcnow()
+    await bump_context_version(session, account_id)
     await session.commit()

@@ -3,7 +3,7 @@ import pytest_asyncio
 from sqlalchemy import select
 from test_discovery import FakeTTSProvider, bearer, discovery_client, request_and_verify
 
-from daily.agent import get_daily_read_agent
+from daily.agent import get_daily_read_agent, get_daily_stream_agent
 from daily.schemas import DailyReadAgentOutput
 from daily.translation_agent import get_daily_translation_agent
 from main import app
@@ -263,3 +263,59 @@ async def test_daily_read_uses_learner_context_and_completion_writes_memory(dail
             await session.scalars(select(MemoryItem).where(MemoryItem.account_id == account_id))
         )
     assert all(row.mention_count == 1 for row in rows)
+
+
+class FakeDailyStreamAgent:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def stream_write(
+        self,
+        *,
+        target_words,
+        native_language,
+        theme,
+        learner_context,
+        emit,
+    ):
+        self.calls += 1
+        passage = (
+            "Today I noticed a small thing near the window. I stopped to look at it and felt quiet."
+        )
+        for chunk in ("Today I noticed ", "a small thing near the window. ", "I felt quiet."):
+            await emit(chunk)
+        return DailyReadAgentOutput(
+            title="A Quiet Morning",
+            passage=passage,
+            target_words=target_words[:3],
+            question="What did you notice today?",
+        )
+
+
+@pytest.mark.asyncio
+async def test_daily_read_sse_streams_passage(daily_env) -> None:
+    http, sender, _agent, _translation, _tts, _sessions = daily_env
+    stream_agent = FakeDailyStreamAgent()
+    app.dependency_overrides[get_daily_stream_agent] = lambda: stream_agent
+    try:
+        verified = await request_and_verify(http, sender, "daily-stream@example.com")
+        headers = bearer(verified["session_token"])
+
+        body = ""
+        async with http.stream(
+            "GET",
+            "/api/v1/daily/read/stream",
+            headers=headers,
+        ) as response:
+            assert response.status_code == 200, response.text
+            async for chunk in response.aiter_text():
+                body += chunk
+
+        assert "event: meta" in body
+        assert "event: delta" in body
+        assert "Today I noticed " in body
+        assert "event: final" in body
+        assert "event: done" in body
+        assert stream_agent.calls == 1
+    finally:
+        app.dependency_overrides.pop(get_daily_stream_agent, None)

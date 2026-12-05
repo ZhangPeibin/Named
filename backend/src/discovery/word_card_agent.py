@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Protocol
 
 from agents import AgentFailed as AgentFailed
-from agents import AgentRuntime, AgentSpec, get_agent_runtime, register
+from agents import AgentRuntime, AgentSpec, get_fast_agent_runtime, register
 from discovery.schemas import WordPayload
 
 WORD_CARD_PROMPT_VERSION = "word-card-v1"
@@ -62,4 +62,4 @@ class PydanticAIWordCardAgent:
 
 @lru_cache
 def get_word_card_agent() -> WordCardAgent:
-    return PydanticAIWordCardAgent(get_agent_runtime())
+    return PydanticAIWordCardAgent(get_fast_agent_runtime())

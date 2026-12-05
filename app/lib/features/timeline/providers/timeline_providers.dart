@@ -94,7 +94,33 @@ class TimelineController extends AsyncNotifier<TimelineState> {
 
     try {
       final discover = ref.read(discoverRepositoryProvider);
-      var discovery = await discover.createText(text: text);
+      Discovery? discovery;
+      try {
+        await for (final event in discover.streamText(text: text)) {
+          if (event.type == 'focus') {
+            _updatePending(pendingId, label: event.labelEn, kind: event.kind);
+          } else if (event.type == 'final' && event.discovery != null) {
+            discovery = event.discovery;
+          } else if (event.type == 'error') {
+            throw ApiException(
+              type: ApiExceptionType.badResponse,
+              message: event.message ?? 'The discovery stream failed.',
+            );
+          }
+        }
+      } on ApiException catch (error) {
+        if (error.statusCode == 404 || error.statusCode == 405) {
+          discovery = await discover.createText(text: text);
+        } else {
+          rethrow;
+        }
+      }
+      if (discovery == null) {
+        throw const ApiException(
+          type: ApiExceptionType.badResponse,
+          message: 'The discovery stream ended before the card was ready.',
+        );
+      }
 
       if (discovery.needsConfirmation) {
         if (discovery.candidates.isNotEmpty) {
@@ -176,6 +202,31 @@ class TimelineController extends AsyncNotifier<TimelineState> {
       TimelineState(
         items: [...?currentState?.items, ...items],
         nextCursor: currentState?.nextCursor,
+      ),
+    );
+  }
+
+  void _updatePending(String id, {String? label, String? kind}) {
+    final currentState = state.value;
+    if (currentState == null) {
+      return;
+    }
+    state = AsyncData(
+      TimelineState(
+        items: [
+          for (final item in currentState.items)
+            if (item is TimelinePendingItem && item.id == id)
+              TimelinePendingItem(
+                id: item.id,
+                inputText: item.inputText,
+                createdAt: item.createdAt,
+                label: label ?? item.label,
+                kind: kind ?? item.kind,
+              )
+            else
+              item,
+        ],
+        nextCursor: currentState.nextCursor,
       ),
     );
   }

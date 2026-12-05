@@ -1,10 +1,10 @@
+from collections.abc import Awaitable, Callable
 from functools import lru_cache
 from typing import Protocol
 
-from pydantic_ai import Agent
-
-from ai import AINotConfigured, build_model, build_model_settings
-from config import Settings, get_settings
+from agents import AgentFailed as AgentFailed
+from agents import AgentRuntime, AgentSpec, get_agent_runtime, register
+from ai import AINotConfigured
 from daily.schemas import DailyReadAgentOutput
 from errors import ApiError
 
@@ -18,10 +18,6 @@ class DailyReadAgent(Protocol):
         theme: str,
         learner_context: str,
     ) -> DailyReadAgentOutput: ...
-
-
-class AgentFailed(Exception):
-    pass
 
 
 SYSTEM_PROMPT = """
@@ -51,14 +47,49 @@ Requirements:
 """.strip()
 
 
+SPEC = register(
+    AgentSpec(
+        name="daily_read",
+        prompt_version="daily-read-v1",
+        system_prompt=SYSTEM_PROMPT,
+        output_type=DailyReadAgentOutput,
+        error_code="daily_read_failed",
+        error_message="The daily reading agent failed.",
+    )
+)
+
+
+class DailyStreamAgent(Protocol):
+    async def stream_write(
+        self,
+        *,
+        target_words: list[str],
+        native_language: str,
+        theme: str,
+        learner_context: str,
+        emit: Callable[[str], Awaitable[None]],
+    ) -> DailyReadAgentOutput: ...
+
+
+def _daily_prompt(
+    *,
+    target_words: list[str],
+    native_language: str,
+    theme: str,
+    learner_context: str,
+) -> str:
+    return (
+        f"Story theme: {theme}\n"
+        f"Target words: {', '.join(target_words)}\n"
+        f"Learner native language: {native_language}\n\n"
+        f"Learner context (do not reuse personal facts as story content):\n"
+        f"{learner_context or '(none)'}"
+    )
+
+
 class PydanticAIDailyReadAgent:
-    def __init__(self, settings: Settings) -> None:
-        self._agent = Agent(
-            build_model(settings),
-            output_type=DailyReadAgentOutput,
-            system_prompt=SYSTEM_PROMPT,
-            model_settings=build_model_settings(settings),
-        )
+    def __init__(self, runtime: AgentRuntime) -> None:
+        self._runtime = runtime
 
     async def write(
         self,
@@ -68,28 +99,63 @@ class PydanticAIDailyReadAgent:
         theme: str,
         learner_context: str,
     ) -> DailyReadAgentOutput:
-        prompt = (
-            f"Story theme: {theme}\n"
-            f"Target words: {', '.join(target_words)}\n"
-            f"Learner native language: {native_language}\n\n"
-            f"Learner context (do not reuse personal facts as story content):\n"
-            f"{learner_context or '(none)'}"
+        return await self._runtime.run(
+            SPEC,
+            _daily_prompt(
+                target_words=target_words,
+                native_language=native_language,
+                theme=theme,
+                learner_context=learner_context,
+            ),
         )
-        try:
-            result = await self._agent.run(prompt)
-        except Exception as exc:
-            raise AgentFailed(str(exc)) from exc
-        return result.output
+
+
+class PydanticAIDailyStreamAgent:
+    def __init__(self, runtime: AgentRuntime) -> None:
+        self._runtime = runtime
+
+    async def stream_write(
+        self,
+        *,
+        target_words: list[str],
+        native_language: str,
+        theme: str,
+        learner_context: str,
+        emit: Callable[[str], Awaitable[None]],
+    ) -> DailyReadAgentOutput:
+        prompt = _daily_prompt(
+            target_words=target_words,
+            native_language=native_language,
+            theme=theme,
+            learner_context=learner_context,
+        )
+        previous = ""
+
+        async def on_partial(partial: DailyReadAgentOutput) -> None:
+            nonlocal previous
+            passage = getattr(partial, "passage", None)
+            if not isinstance(passage, str) or not passage.startswith(previous):
+                return
+            delta = passage[len(previous) :]
+            previous = passage
+            if delta:
+                await emit(delta)
+
+        return await self._runtime.stream_partial(SPEC, prompt, on_partial=on_partial)
 
 
 @lru_cache
 def get_daily_read_agent() -> DailyReadAgent:
-    settings = get_settings()
     try:
-        return PydanticAIDailyReadAgent(settings)
+        return PydanticAIDailyReadAgent(get_agent_runtime())
     except AINotConfigured as exc:
         raise ApiError(
             "AI provider is not configured.",
             status_code=503,
             code="ai_not_configured",
         ) from exc
+
+
+@lru_cache
+def get_daily_stream_agent() -> DailyStreamAgent:
+    return PydanticAIDailyStreamAgent(get_agent_runtime())

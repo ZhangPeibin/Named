@@ -2,10 +2,16 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from auth.router import CurrentAuthDep, SessionDep, SettingsDep
-from discovery.agent import DiscoveryAgent, get_discovery_agent
+from discovery.agent import (
+    DiscoveryAgent,
+    DiscoveryStreamAgent,
+    get_discovery_agent,
+    get_discovery_stream_agent,
+)
 from discovery.schemas import (
     DiscoveryOut,
     FocusRequest,
@@ -30,6 +36,7 @@ from discovery.service import (
     save_talk_word,
     save_word,
     set_word_known,
+    stream_text_discovery,
 )
 from discovery.word_card_agent import WordCardAgent, get_word_card_agent
 from discovery.word_lookup_agent import WordLookupAgent, get_word_lookup_agent
@@ -37,6 +44,7 @@ from errors import ApiError
 from images import ImageError, process_image
 from models import Discovery, PhotoScan
 from ratelimit import DiscoverRateLimitDep
+from sse import encode_sse
 from tts.deps import MediaStoreDep, WordAudioServiceDep
 
 router = APIRouter(prefix="/discoveries", tags=["discoveries"])
@@ -44,6 +52,7 @@ word_router = APIRouter(prefix="/words", tags=["words"])
 image_router = APIRouter(prefix="/images", tags=["images"])
 
 DiscoveryAgentDep = Annotated[DiscoveryAgent, Depends(get_discovery_agent)]
+DiscoveryStreamAgentDep = Annotated[DiscoveryStreamAgent, Depends(get_discovery_stream_agent)]
 WordLookupAgentDep = Annotated[WordLookupAgent, Depends(get_word_lookup_agent)]
 WordCardAgentDep = Annotated[WordCardAgent, Depends(get_word_card_agent)]
 
@@ -93,6 +102,52 @@ async def create(
         if image_key is not None:
             await store.delete(image_key)
         raise
+
+
+@router.post("/stream")
+async def stream_create(
+    current: CurrentAuthDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    stream_agent: DiscoveryStreamAgentDep,
+    agent: DiscoveryAgentDep,
+    audio_service: WordAudioServiceDep,
+    _: DiscoverRateLimitDep,
+    text: Annotated[str, Form()],
+    context: Annotated[str | None, Form()] = None,
+) -> StreamingResponse:
+    async def events():
+        try:
+            async for event, data in stream_text_discovery(
+                session,
+                current.account.id,
+                text,
+                context,
+                stream_agent,
+                agent,
+                settings,
+                audio_service,
+            ):
+                yield encode_sse(event, data)
+        except ApiError as exc:
+            yield encode_sse("error", {"code": exc.code, "message": exc.message})
+        except Exception:
+            yield encode_sse(
+                "error",
+                {
+                    "code": "stream_failed",
+                    "message": "The discovery stream failed.",
+                },
+            )
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/{discovery_id}/focus", response_model=DiscoveryOut)

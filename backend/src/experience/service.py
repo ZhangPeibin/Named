@@ -8,6 +8,7 @@ from clock import utcnow
 from config import Settings
 from experience.agent import AgentFailed, ExperienceAgent
 from experience.schemas import ExperienceCandidate, ExperienceExtraction
+from memory.service import bump_context_version
 from models import (
     Conversation,
     ConversationMessage,
@@ -325,6 +326,7 @@ async def process_due_experience_jobs(
         await session.commit()
         try:
             await _process_job(session, job, agent, settings)
+            await bump_context_version(session, job.account_id)
             await session.commit()
             job.status = "done"
             job.last_error_code = None

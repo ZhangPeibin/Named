@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../../../../core/network/api_exception.dart';
@@ -6,6 +8,11 @@ import '../dto/question_dto.dart';
 
 abstract class QuestionApi {
   Future<QuestionThreadDto> ask(String text, {QuestionContext? context});
+
+  Stream<QuestionStreamEventDto> streamAsk(
+    String text, {
+    QuestionContext? context,
+  });
 
   Future<List<QuestionThreadSummaryDto>> fetchThreads();
 
@@ -44,6 +51,62 @@ class RemoteQuestionApi implements QuestionApi {
       return QuestionThreadDto.fromJson(data);
     } on DioException catch (error) {
       throw _mapError(error);
+    }
+  }
+
+  @override
+  Stream<QuestionStreamEventDto> streamAsk(
+    String text, {
+    QuestionContext? context,
+  }) async* {
+    try {
+      final response = await _dio.post<ResponseBody>(
+        '/api/v1/questions/stream',
+        data: {'text': text, if (context != null) 'context': context.toJson()},
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(seconds: 60),
+          headers: const {Headers.acceptHeader: 'text/event-stream'},
+        ),
+      );
+      final body = response.data;
+      if (body == null) {
+        throw const ApiException(
+          type: ApiExceptionType.badResponse,
+          message: 'Question stream response was empty',
+        );
+      }
+      String? eventName;
+      final dataLines = <String>[];
+      await for (final line
+          in body.stream
+              .cast<List<int>>()
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        if (line.isEmpty) {
+          if (eventName != null && dataLines.isNotEmpty) {
+            final decoded = jsonDecode(dataLines.join('\n'));
+            if (decoded is Map<String, dynamic>) {
+              yield QuestionStreamEventDto.fromSse(eventName, decoded);
+            }
+          }
+          eventName = null;
+          dataLines.clear();
+          continue;
+        }
+        if (line.startsWith('event:')) {
+          eventName = line.substring(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.add(line.substring(5).trimLeft());
+        }
+      }
+    } on DioException catch (error) {
+      throw _mapError(error);
+    } on FormatException catch (error) {
+      throw ApiException(
+        type: ApiExceptionType.badResponse,
+        message: error.message,
+      );
     }
   }
 
@@ -148,6 +211,16 @@ class MockQuestionApi implements QuestionApi {
   MockQuestionApi();
 
   final _threads = <QuestionThreadDto>[];
+
+  @override
+  Stream<QuestionStreamEventDto> streamAsk(
+    String text, {
+    QuestionContext? context,
+  }) async* {
+    final thread = await ask(text, context: context);
+    yield QuestionStreamEventDto(type: 'final', thread: thread);
+    yield const QuestionStreamEventDto(type: 'done');
+  }
 
   @override
   Future<QuestionThreadDto> ask(String text, {QuestionContext? context}) async {

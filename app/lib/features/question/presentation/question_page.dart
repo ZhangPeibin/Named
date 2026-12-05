@@ -46,6 +46,7 @@ class _QuestionPageState extends ConsumerState<QuestionPage> {
   String? _error;
   String? _pendingFollowUp;
   String? _pendingQuestion;
+  var _streamingAnswer = '';
 
   @override
   void initState() {
@@ -115,14 +116,51 @@ class _QuestionPageState extends ConsumerState<QuestionPage> {
     setState(() {
       _asking = true;
       _pendingQuestion = text;
+      _streamingAnswer = '';
       _error = null;
     });
     _controller.clear();
     _scrollToBottom(jump: true);
     try {
-      final thread = await ref
-          .read(questionRepositoryProvider)
-          .ask(text, context: _context);
+      QuestionThread? thread;
+      try {
+        await for (final event
+            in ref
+                .read(questionRepositoryProvider)
+                .streamAsk(text, context: _context)) {
+          if (!mounted) {
+            return;
+          }
+          if (event.type == 'delta') {
+            final delta = event.text ?? '';
+            if (delta.isNotEmpty) {
+              setState(() => _streamingAnswer += delta);
+              _scrollToBottom();
+            }
+          } else if (event.type == 'final' && event.thread != null) {
+            thread = event.thread;
+          } else if (event.type == 'error') {
+            throw ApiException(
+              type: ApiExceptionType.badResponse,
+              message: event.message ?? context.t.ask.error,
+            );
+          }
+        }
+      } on ApiException catch (error) {
+        if (error.statusCode == 404 || error.statusCode == 405) {
+          thread = await ref
+              .read(questionRepositoryProvider)
+              .ask(text, context: _context);
+        } else {
+          rethrow;
+        }
+      }
+      if (thread == null) {
+        throw const ApiException(
+          type: ApiExceptionType.badResponse,
+          message: 'The question stream ended before the answer was saved.',
+        );
+      }
       if (!mounted) {
         return;
       }
@@ -130,6 +168,7 @@ class _QuestionPageState extends ConsumerState<QuestionPage> {
         _thread = thread;
         _context = null;
         _pendingQuestion = null;
+        _streamingAnswer = '';
         _asking = false;
       });
       ref.invalidate(timelineControllerProvider);
@@ -141,6 +180,7 @@ class _QuestionPageState extends ConsumerState<QuestionPage> {
       }
       setState(() {
         _pendingQuestion = null;
+        _streamingAnswer = '';
         _asking = false;
         _controller.text = text;
         _controller.selection = TextSelection.collapsed(offset: text.length);
@@ -446,7 +486,23 @@ class _QuestionPageState extends ConsumerState<QuestionPage> {
             named: companionName,
           ),
           const SizedBox(height: AppSpacing.s10),
-          _ThinkingRow(text: t.thinking),
+          if (_streamingAnswer.isEmpty)
+            _ThinkingRow(text: t.thinking)
+          else
+            _QuestionMessageView(
+              message: QuestionMessage(
+                id: 'streaming-answer',
+                role: 'assistant',
+                text: _streamingAnswer,
+                example: null,
+                nativeExplanation: null,
+                confidence: null,
+                followUpSuggestions: const [],
+                feedback: null,
+                createdAt: DateTime.now(),
+              ),
+              named: companionName,
+            ),
         ],
       ],
     );

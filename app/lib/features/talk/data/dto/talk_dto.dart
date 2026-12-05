@@ -294,3 +294,29 @@ class Turn {
   final TalkMessage assistantMessage;
   final String? companionName;
 }
+
+class TalkStreamEvent {
+  const TalkStreamEvent({
+    required this.type,
+    this.text,
+    this.turn,
+    this.code,
+    this.message,
+  });
+
+  factory TalkStreamEvent.fromSse(String type, Map<String, dynamic> data) {
+    return TalkStreamEvent(
+      type: type,
+      text: data['text'] as String?,
+      turn: type == 'final' ? TurnDto.fromJson(data).toDomain() : null,
+      code: data['code'] as String?,
+      message: data['message'] as String?,
+    );
+  }
+
+  final String type;
+  final String? text;
+  final Turn? turn;
+  final String? code;
+  final String? message;
+}

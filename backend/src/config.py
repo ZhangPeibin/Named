@@ -20,11 +20,15 @@ class Settings(BaseSettings):
     auth_fixed_code: str | None = None
 
     ai_model: str = "deepseek:deepseek-flash"
+    ai_fast_model: str | None = None
+    ai_fallback_model: str | None = None
     ai_vision_model: str = "dashscope:qwen3.7-flash"
     ai_prompt_version: str = "discover-v3"
     ai_agent_timeout_seconds: float = 60.0
     ai_agent_max_attempts: int = 2
     ai_agent_retry_backoff_seconds: float = 0.5
+    memory_timeline_enabled: bool = False
+    talk_async_audio_enabled: bool = False
     deepseek_api_key: str | None = None
     openai_api_key: str | None = None
 
@@ -47,6 +51,8 @@ class Settings(BaseSettings):
     experience_confidence_threshold: float = 0.6
     experience_worker_interval_seconds: float = 1.0
     experience_worker_enabled: bool = True
+    agent_jobs_worker_enabled: bool = True
+    agent_jobs_worker_interval_seconds: float = 1.0
     media_root: str = "media"
     media_url_prefix: str = "/api/v1/audio"
     image_url_prefix: str = "/api/v1/images"

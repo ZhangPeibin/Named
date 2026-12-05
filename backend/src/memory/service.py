@@ -9,7 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clock import utcnow
-from models import Discovery, MemoryItem, Word, WordProgress
+from models import Discovery, MemoryItem, SoulProfile, Word, WordProgress
 from talk.schemas import Correction, MemoryCandidate
 
 TYPE_WEIGHTS = {
@@ -56,6 +56,12 @@ def _canonical_key(kind: str, text: str) -> str:
 
 def memory_key(kind: str, text: str) -> str:
     return _canonical_key(kind, text)
+
+
+async def bump_context_version(session: AsyncSession, account_id: str) -> None:
+    profile = await session.get(SoulProfile, account_id)
+    if profile is not None:
+        profile.context_version = (profile.context_version or 0) + 1
 
 
 def _clean_text(text: str) -> str:
@@ -328,6 +334,7 @@ async def record_memories(
         recorded.append(row)
 
     await session.flush()
+    await bump_context_version(session, account_id)
     return recorded
 
 

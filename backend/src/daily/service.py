@@ -1,6 +1,9 @@
+import asyncio
 import logging
 import re
+from collections.abc import AsyncIterator
 from datetime import date, timedelta
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -9,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai import AINotConfigured
 from clock import utcnow
 from config import Settings
-from daily.agent import AgentFailed, DailyReadAgent
+from daily.agent import AgentFailed, DailyReadAgent, DailyStreamAgent
 from daily.schemas import (
     DailyCompleteOut,
     DailyReadOut,
@@ -325,6 +328,155 @@ async def get_daily_read(
     )
     await session.commit()
     return result
+
+
+async def stream_daily_read(
+    session: AsyncSession,
+    *,
+    account_id: str,
+    agent: DailyStreamAgent,
+    timed_speech: TimedSpeechService,
+    settings: Settings,
+    reading_date: date | None = None,
+) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+    today: date = utcnow().date()
+    target_date = reading_date or today
+    reading = await session.scalar(
+        select(DailyReading).where(
+            DailyReading.account_id == account_id,
+            DailyReading.reading_date == target_date,
+        )
+    )
+
+    if target_date != today:
+        if reading is None or not reading.passage.strip():
+            raise ApiError(
+                "Daily reading not found.",
+                status_code=404,
+                code="daily_not_found",
+            )
+        yield "meta", {"date": target_date.isoformat()}
+        yield "delta", {"text": reading.passage}
+        result = await _build_daily_out(
+            session,
+            reading,
+            timed_speech,
+            account_id=account_id,
+        )
+        await session.commit()
+        yield "final", result.model_dump(mode="json")
+        yield "done", {}
+        return
+
+    if reading is None:
+        reading = DailyReading(
+            account_id=account_id,
+            reading_date=today,
+            title="",
+            passage="",
+            target_words_json=[],
+            question=None,
+        )
+        session.add(reading)
+        await session.flush()
+
+    yield "meta", {"date": today.isoformat()}
+
+    if not reading.passage.strip():
+        target_words = await _recent_words(session, account_id)
+        native_language = await _native_language(session, account_id)
+        theme = await _pick_theme(session, account_id)
+        learner_context = await build_learner_context(
+            session,
+            account_id,
+            focus_context=f"Daily reading theme: {theme}",
+            user_text=" ".join(target_words),
+            settings=settings,
+        )
+        queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+        async def on_delta(delta: str) -> None:
+            await queue.put(delta)
+
+        async def run():
+            try:
+                return await agent.stream_write(
+                    target_words=target_words,
+                    native_language=native_language,
+                    theme=theme,
+                    learner_context=learner_context,
+                    emit=on_delta,
+                )
+            finally:
+                await queue.put(None)
+
+        task = asyncio.create_task(run())
+        try:
+            while True:
+                delta = await queue.get()
+                if delta is None:
+                    break
+                yield "delta", {"text": delta}
+            output = await task
+        except AINotConfigured:
+            yield (
+                "error",
+                {
+                    "code": "ai_not_configured",
+                    "message": "AI provider is not configured.",
+                },
+            )
+            return
+        except AgentFailed:
+            yield (
+                "error",
+                {
+                    "code": "agent_failed",
+                    "message": "The daily reading agent failed.",
+                },
+            )
+            return
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+        except Exception:
+            logger.warning("Daily stream failed")
+            yield (
+                "error",
+                {
+                    "code": "stream_failed",
+                    "message": "The daily stream failed.",
+                },
+            )
+            return
+        finally:
+            if not task.done():
+                task.cancel()
+
+        used_words = [word for word in output.target_words if word in output.passage]
+        if not used_words:
+            used_words = [word for word in target_words if word.lower() in output.passage.lower()]
+        if not used_words:
+            used_words = target_words
+        reading.title = output.title
+        reading.passage = output.passage
+        reading.target_words_json = used_words
+        reading.question = output.question
+        reading.theme = theme
+        session.add(reading)
+        await session.flush()
+    else:
+        yield "delta", {"text": reading.passage}
+
+    result = await _build_daily_out(
+        session,
+        reading,
+        timed_speech,
+        account_id=account_id,
+    )
+    await session.commit()
+    yield "final", result.model_dump(mode="json")
+    yield "done", {}
 
 
 async def complete_daily_read(

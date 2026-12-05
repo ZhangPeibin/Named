@@ -32,6 +32,20 @@ class _FakePracticeApi implements PracticeApi {
   }
 
   @override
+  Stream<PracticeStreamEventDto> streamReply({
+    required String wordId,
+    required String text,
+    required List<PracticeTurn> history,
+  }) async* {
+    final reply = await this.reply(
+      wordId: wordId,
+      text: text,
+      history: history,
+    );
+    yield PracticeStreamEventDto(type: 'final', reply: reply);
+  }
+
+  @override
   Future<PracticeReplyDto> reply({
     required String wordId,
     required String text,
