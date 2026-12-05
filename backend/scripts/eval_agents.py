@@ -12,10 +12,11 @@ import asyncio
 from agents.eval import validate_output
 from assistant.agent import get_intent_agent
 from daily.agent import get_daily_read_agent
+from daily.schemas import DailyTranslationAgentOutput
 from daily.translation_agent import get_daily_translation_agent
 from discovery.agent import get_discovery_agent
 from discovery.word_card_agent import get_word_card_agent
-from discovery.word_lookup_agent import get_word_lookup_agent
+from discovery.word_lookup_agent import WordLookupOutput, get_word_lookup_agent
 from memory.agent import get_fact_extractor
 from practice.agent import get_practice_agent
 from question.agent import get_question_agent
@@ -28,13 +29,8 @@ async def run() -> int:
     results: list[tuple[str, object, int | None]] = []
 
     results.append(("intent", await get_intent_agent().route("show my words"), None))
-    results.append(
-        (
-            "word_lookup",
-            await get_word_lookup_agent().resolve(text="树", native_language="zh"),
-            None,
-        )
-    )
+    word = await get_word_lookup_agent().resolve(text="树", native_language="zh")
+    results.append(("word_lookup", WordLookupOutput(english_word=word), None))
     results.append(
         ("word_card", await get_word_card_agent().generate(word="tree", native_language="zh"), None)
     )
@@ -129,13 +125,14 @@ async def run() -> int:
             None,
         )
     )
+    translations = await get_daily_translation_agent().translate(
+        sentences=["I saw a tree.", "It was quiet."],
+        native_language="zh",
+    )
     results.append(
         (
             "daily_translation",
-            await get_daily_translation_agent().translate(
-                sentences=["I saw a tree.", "It was quiet."],
-                native_language="zh",
-            ),
+            DailyTranslationAgentOutput(translations=translations),
             2,
         )
     )
