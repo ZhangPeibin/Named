@@ -37,7 +37,6 @@ from talk.agent import (
     OPENER_SPEC,
     HelpAgent,
     OpenerAgent,
-    TalkAgent,
     TalkStreamAgent,
 )
 from talk.agent import SPEC as TALK_SPEC
@@ -824,55 +823,6 @@ async def _complete_turn(
         user_message=await _message_out(session, user_message, settings),
         assistant_message=await _message_out(session, assistant, settings),
         companion_name=renamed_name,
-    )
-
-
-async def send_message(
-    session: AsyncSession,
-    account_id: str,
-    conversation_id: str,
-    payload: MessageCreate,
-    agent: TalkAgent,
-    speech_service: SpeechAudioService,
-    settings: Settings,
-) -> TurnOut:
-    prepared, existing = await _prepare_turn(
-        session,
-        account_id,
-        conversation_id,
-        payload,
-        settings,
-    )
-    if existing is not None:
-        return existing
-    assert prepared is not None
-
-    try:
-        response = await agent.respond(
-            native_language=prepared.native_language,
-            focus_context=prepared.focus_context,
-            learner_context=prepared.learner_context,
-            companion_context=prepared.companion_context,
-            history=prepared.history,
-            user_text=prepared.user_message.text,
-        )
-    except AINotConfigured as exc:
-        raise ApiError(
-            "AI provider is not configured.",
-            status_code=503,
-            code="ai_not_configured",
-        ) from exc
-    except AgentFailed as exc:
-        raise agent_api_error(exc, TALK_SPEC) from exc
-
-    return await _complete_turn(
-        session,
-        account_id,
-        conversation_id,
-        prepared,
-        response,
-        speech_service,
-        settings,
     )
 
 

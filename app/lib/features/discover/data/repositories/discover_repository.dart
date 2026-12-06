@@ -6,10 +6,6 @@ class DiscoverRepository {
 
   final DiscoverApi _api;
 
-  Future<Discovery> createText({required String text, String? context}) async {
-    return (await _api.createText(text: text, context: context)).toDomain();
-  }
-
   Stream<DiscoveryStreamEvent> streamText({
     required String text,
     String? context,

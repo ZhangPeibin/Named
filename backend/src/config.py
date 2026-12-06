@@ -53,7 +53,6 @@ class Settings(BaseSettings):
     experience_worker_interval_seconds: float = 1.0
     experience_worker_enabled: bool = True
     agent_jobs_worker_enabled: bool = True
-    agent_stream_canary_percent: int = 100
     agent_jobs_worker_interval_seconds: float = 1.0
     media_root: str = "media"
     media_url_prefix: str = "/api/v1/audio"
@@ -66,12 +65,6 @@ class Settings(BaseSettings):
     rate_limit_talk_per_minute: int = 60
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
-
-    @model_validator(mode="after")
-    def validate_canary_percent(self) -> "Settings":
-        if not 0 <= self.agent_stream_canary_percent <= 100:
-            raise ValueError("AGENT_STREAM_CANARY_PERCENT must be between 0 and 100.")
-        return self
 
     @model_validator(mode="after")
     def reject_fixed_code_in_production(self) -> "Settings":

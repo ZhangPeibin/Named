@@ -6,8 +6,6 @@ import '../../../../core/network/api_exception.dart';
 import '../dto/discover_dto.dart';
 
 abstract class DiscoverApi {
-  Future<DiscoverDto> createText({required String text, String? context});
-
   Stream<DiscoverStreamEvent> streamText({
     required String text,
     String? context,
@@ -27,20 +25,6 @@ class RemoteDiscoverApi implements DiscoverApi {
   const RemoteDiscoverApi(this._dio);
 
   final Dio _dio;
-
-  @override
-  Future<DiscoverDto> createText({
-    required String text,
-    String? context,
-  }) async {
-    final form = FormData.fromMap({
-      'text': text,
-      if (context != null && context.trim().isNotEmpty) 'context': context,
-    });
-    return _guard(
-      () => _dio.post<Map<String, dynamic>>('/api/v1/discoveries', data: form),
-    );
-  }
 
   @override
   Stream<DiscoverStreamEvent> streamText({
@@ -172,7 +156,6 @@ class MockDiscoverApi implements DiscoverApi {
   final bool needsConfirmation;
   final Map<String, DiscoverDto> _store = {};
 
-  @override
   Future<DiscoverDto> createText({
     required String text,
     String? context,

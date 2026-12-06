@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ai import AINotConfigured
 from clock import utcnow
 from config import Settings
-from daily.agent import AgentFailed, DailyReadAgent, DailyStreamAgent
+from daily.agent import AgentFailed, DailyStreamAgent
 from daily.schemas import (
     DailyCompleteOut,
     DailyReadOut,
@@ -226,107 +226,6 @@ async def _build_daily_out(
         streak=await current_streak(session, account_id),
         duration_seconds=reading.completed_duration_seconds,
     )
-
-
-async def get_daily_read(
-    session: AsyncSession,
-    *,
-    account_id: str,
-    agent: DailyReadAgent,
-    timed_speech: TimedSpeechService,
-    settings: Settings,
-    reading_date: date | None = None,
-) -> DailyReadOut:
-    today: date = utcnow().date()
-    target_date = reading_date or today
-    reading = await session.scalar(
-        select(DailyReading).where(
-            DailyReading.account_id == account_id,
-            DailyReading.reading_date == target_date,
-        )
-    )
-
-    if target_date != today:
-        if reading is None or not reading.passage.strip():
-            raise ApiError(
-                "Daily reading not found.",
-                status_code=404,
-                code="daily_not_found",
-            )
-        result = await _build_daily_out(
-            session,
-            reading,
-            timed_speech,
-            account_id=account_id,
-        )
-        await session.commit()
-        return result
-
-    if reading is None:
-        reading = DailyReading(
-            account_id=account_id,
-            reading_date=today,
-            title="",
-            passage="",
-            target_words_json=[],
-            question=None,
-        )
-        session.add(reading)
-        await session.flush()
-
-    if not reading.passage.strip():
-        target_words = await _recent_words(session, account_id)
-        native_language = await _native_language(session, account_id)
-        theme = await _pick_theme(session, account_id)
-        learner_context = await build_learner_context(
-            session,
-            account_id,
-            focus_context=f"Daily reading theme: {theme}",
-            user_text=" ".join(target_words),
-            settings=settings,
-        )
-        try:
-            output = await agent.write(
-                target_words=target_words,
-                native_language=native_language,
-                theme=theme,
-                learner_context=learner_context,
-            )
-        except AINotConfigured as exc:
-            raise ApiError(
-                "AI provider is not configured.",
-                status_code=503,
-                code="ai_not_configured",
-            ) from exc
-        except AgentFailed as exc:
-            raise ApiError(
-                "The daily reading agent failed.",
-                status_code=502,
-                code="agent_failed",
-            ) from exc
-
-        used_words = [word for word in output.target_words if word in output.passage]
-        if not used_words:
-            used_words = [word for word in target_words if word.lower() in output.passage.lower()]
-        if not used_words:
-            used_words = target_words
-
-        reading.title = output.title
-        reading.passage = output.passage
-        reading.target_words_json = used_words
-        reading.question = output.question
-        reading.theme = theme
-        session.add(reading)
-        await session.flush()
-
-    result = await _build_daily_out(
-        session,
-        reading,
-        timed_speech,
-        account_id=account_id,
-    )
-    await session.commit()
-    return result
 
 
 async def stream_daily_read(

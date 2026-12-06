@@ -40,17 +40,17 @@ Named 的产品核心不是“聊天框”，而是把学习者看到的、说�
 | Agent | Prompt 版本 | 入口 | 输出 | 阻塞请求 | 主要副作用 |
 | --- | --- | --- | --- | --- | --- |
 | `intent` | `intent-v1` | `POST /api/v1/assistant/route` | 意图 + 置信度 | 是 | 无 |
-| `discovery` | `settings.ai_prompt_version`（当前 `discover-v3`） | `POST /api/v1/discoveries`、`/{id}/focus`，以及 lookup 未命中 | 单词或场景完整内容 | 是 | Discovery、Word、WordContent、记忆 |
+| `discovery` | `settings.ai_prompt_version`（当前 `discover-v3`） | `POST /api/v1/discoveries/stream`、`/{id}/focus`，以及 lookup 未命中 | 单词或场景完整内容 | 是 | Discovery、Word、WordContent、记忆 |
 | `photo_scan` | `photo-scan-v2` | `POST /api/v1/photo-scans` | 照片中的物体 + 归一化边界框 | 是 | PhotoScan、图片存储 |
 | `word_lookup` | `word-lookup-v1` | `GET /api/v1/words/lookup`（中文/混合） | 一个英文词 | 是 | 无 |
 | `word_card` | `word-card-v1` | `GET /api/v1/words/lookup?level=card` | 轻量词卡字段 | 是 | WordContent(card) |
-| `talk` | `talk-v1` | `POST /api/v1/conversations/{id}/messages` | 回复 + 母语解释 + 英文改写 + 纠错 + 标注 + 记忆 | 是 | 消息、纠错、标注、记忆、错误画像、TTS、经验任务 |
+| `talk` | `talk-v1` | `POST /api/v1/conversations/{id}/messages/stream` | 回复 + 母语解释 + 英文改写 + 纠错 + 标注 + 记忆 | 是 | 消息、纠错、标注、记忆、错误画像、TTS、经验任务 |
 | `help` | `help-v1` | `POST /api/v1/conversations/{id}/help` | 自然英文 + 备选 + 说明 | 是 | TTS |
 | `experience` | `experience-v1` | 后台 worker（由 Talk 入队） | 生活/学习经历 | 否 | Experience、来源、任务状态 |
-| `question` | `question-v2` | `POST /api/v1/questions`、`/{id}/messages` | 回答 + 例子 + 母语解释 + 追问建议 | 是 | 问题线程、消息 |
+| `question` | `question-v2` | `POST /api/v1/questions/stream`、`/{id}/messages` | 回答 + 例子 + 母语解释 + 追问建议 | 是 | 问题线程、消息 |
 | `sentence` | `sentence-v1` | `POST /api/v1/sentences/lookup` | 自然英文 + 语法 + chunk + 关键词 | 是 | 无（客户端缓存音频） |
-| `practice` | `practice-v1` | `POST /api/v1/practice/{word_id}/reply` | 回复 + recast + 母语解释 | 是 | 无（进度走另一个接口） |
-| `daily_read` | `daily-read-v2` | `GET /api/v1/daily/read` | 标题 + 文章 + 目标词 + 问题 | 是 | DailyReading、timed TTS |
+| `practice` | `practice-v1` | `POST /api/v1/practice/{word_id}/reply/stream` | 回复 + recast + 母语解释 | 是 | 无（进度走另一个接口） |
+| `daily_read` | `daily-read-v2` | `GET /api/v1/daily/read/stream` | 标题 + 文章 + 目标词 + 问题 | 是 | DailyReading、timed TTS |
 | `daily_translation` | 内联 prompt，无版本 | `GET /api/v1/daily/read/translation` | 逐句翻译 | 是 | translation_json |
 
 ---
@@ -440,7 +440,7 @@ Selected text: {text}
 Talk 是主要练习场景。如果拆成“回复 + 纠错 + 标注 + 记忆”多个 Agent，每轮要多次串行调用，延迟和成本更高。用一个结构化输出一次拿齐，客户端一次渲染。
 
 **入口**
-`POST /api/v1/conversations/{id}/messages`。
+`POST /api/v1/conversations/{id}/messages/stream`。
 
 **输入**
 - 用户母语
@@ -839,7 +839,7 @@ Selected sentence: {text}
 
 **入口**
 - `GET /api/v1/practice/next`（无 Agent：挑词、取内容/音频、生成选项）
-- `POST /api/v1/practice/{word_id}/reply`（Agent）
+- `POST /api/v1/practice/{word_id}/reply/stream`（Agent）
 
 **输入**
 目标词、用户原始 context、母语、历史、最新消息。
@@ -905,7 +905,7 @@ Learner's latest message: {user_text}
 Daily 是听读入口。它需要固定长度、可朗读、包含目标词，但**不能把学习者的个人信息写成故事内容**。
 
 **入口**
-`GET /api/v1/daily/read`，当天没有文章时生成。
+`GET /api/v1/daily/read/stream`，当天没有文章时生成。
 
 **输入**
 目标词、主题、母语、learner context（只用于选主题/语气/词间联系）。

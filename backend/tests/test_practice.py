@@ -1,11 +1,18 @@
 import pytest
 import pytest_asyncio
+from streaming import final_response
 from test_discovery import FakeDiscoveryAgent, FakeTTSProvider, word_output
-from test_talk import FakeTalkAgent, bearer, request_and_verify, talk_client
+from test_talk import (
+    FakeTalkAgent,
+    bearer,
+    post_discovery,
+    request_and_verify,
+    talk_client,
+)
 
 from agents.errors import AgentFailed
 from main import app
-from practice.agent import get_practice_agent, get_practice_stream_agent
+from practice.agent import get_practice_stream_agent
 from practice.schemas import PracticeReplyOut
 from practice.service import pick_weighted, practice_weight
 
@@ -45,6 +52,28 @@ class FakePracticeAgent:
         )
 
 
+class FakePracticeStreamAdapter:
+    def __init__(self, agent: FakePracticeAgent) -> None:
+        self.agent = agent
+
+    async def respond_stream(self, *, emit, **kwargs):
+        response = await self.agent.respond(**kwargs)
+        await emit(response.reply)
+        return response
+
+
+PRACTICE_STREAM_ERRORS = {
+    "word_not_found": 404,
+    "ai_not_configured": 503,
+    "practice_stream_failed": 502,
+}
+
+
+async def post_reply(http, url: str, **kwargs):
+    response = await http.post(url + "/stream", **kwargs)
+    return final_response(response, PRACTICE_STREAM_ERRORS)
+
+
 @pytest_asyncio.fixture
 async def practice_env(tmp_path):
     agent = FakeDiscoveryAgent()
@@ -55,18 +84,21 @@ async def practice_env(tmp_path):
         FakeTTSProvider(),
         str(tmp_path),
     ) as (http, sender, _):
-        app.dependency_overrides[get_practice_agent] = lambda: practice_agent
+        app.dependency_overrides[get_practice_stream_agent] = lambda: FakePracticeStreamAdapter(
+            practice_agent
+        )
         yield http, sender, agent, practice_agent
 
 
 async def create_saved_word(http, headers, agent, text: str, label: str) -> str:
     agent.output = word_output(label)
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": text, "context": f"I saw a {label} today."},
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     return response.json()["word_id"]
 
 
@@ -166,7 +198,8 @@ async def test_reply_returns_recast_and_passes_word_context(practice_env) -> Non
     http, sender, agent, practice_agent = practice_env
     headers, tree_id, _ = await create_two_words(http, sender, agent)
 
-    response = await http.post(
+    response = await post_reply(
+        http,
         f"/api/v1/practice/{tree_id}/reply",
         headers=headers,
         json={
@@ -190,7 +223,8 @@ async def test_reply_rejects_unknown_word(practice_env) -> None:
     http, sender, agent, _ = practice_env
     headers, _, _ = await create_two_words(http, sender, agent)
 
-    response = await http.post(
+    response = await post_reply(
+        http,
         "/api/v1/practice/missing/reply",
         headers=headers,
         json={"text": "Hello"},
@@ -205,13 +239,14 @@ async def test_reply_maps_agent_failure(practice_env) -> None:
     headers, tree_id, _ = await create_two_words(http, sender, agent)
     practice_agent.fail = True
 
-    response = await http.post(
+    response = await post_reply(
+        http,
         f"/api/v1/practice/{tree_id}/reply",
         headers=headers,
         json={"text": "Hello"},
     )
     assert response.status_code == 502, response.text
-    assert response.json()["code"] == "practice_agent_failed"
+    assert response.json()["code"] == "practice_stream_failed"
 
 
 class FakePracticeStreamAgent:

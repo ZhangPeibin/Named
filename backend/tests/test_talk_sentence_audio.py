@@ -8,6 +8,7 @@ from test_talk import (
     FakeTalkAgent,
     create_conversation,
     create_word,
+    post_turn,
     talk_client,
 )
 
@@ -48,7 +49,8 @@ async def test_talk_sentence_audio_creates_chunks_and_playlist(tmp_path) -> None
         _, headers, word_id = await create_word(http, sender, "sentence-audio@example.com")
         conversation_id = await create_conversation(http, headers, word_id)
 
-        response = await http.post(
+        response = await post_turn(
+            http,
             f"/api/v1/conversations/{conversation_id}/messages",
             headers=headers,
             json={
@@ -127,7 +129,8 @@ async def test_talk_audio_playlist_falls_back_to_full_audio(tmp_path) -> None:
         _, headers, word_id = await create_word(http, sender, "fallback-audio@example.com")
         conversation_id = await create_conversation(http, headers, word_id)
 
-        response = await http.post(
+        response = await post_turn(
+            http,
             f"/api/v1/conversations/{conversation_id}/messages",
             headers=headers,
             json={

@@ -8,8 +8,6 @@ import '../dto/daily_read_dto.dart';
 import '../dto/daily_translation_dto.dart';
 
 abstract class DailyApi {
-  Future<DailyReadDto> fetchToday({DateTime? date});
-
   Stream<DailyStreamEventDto> streamToday({DateTime? date});
 
   Future<DailyTranslationDto> fetchTranslation({DateTime? date});
@@ -21,38 +19,6 @@ class RemoteDailyApi implements DailyApi {
   const RemoteDailyApi(this._dio);
 
   final Dio _dio;
-
-  @override
-  Future<DailyReadDto> fetchToday({DateTime? date}) async {
-    try {
-      final response = await _dio.get<Map<String, dynamic>>(
-        '/api/v1/daily/read',
-        queryParameters: date == null ? null : {'date': _dateKey(date)},
-        // The first read of a day is generated on demand (text + audio) and
-        // regularly exceeds the 10s default.
-        options: Options(receiveTimeout: const Duration(seconds: 90)),
-      );
-      final data = response.data;
-      if (data == null) {
-        throw const ApiException(
-          type: ApiExceptionType.badResponse,
-          message: 'Daily reading response was empty',
-        );
-      }
-      return DailyReadDto.fromJson(data);
-    } on DioException catch (error) {
-      final apiException = error.error;
-      if (apiException is ApiException) {
-        throw apiException;
-      }
-      throw ApiException.fromDioException(error);
-    } on FormatException catch (error) {
-      throw ApiException(
-        type: ApiExceptionType.badResponse,
-        message: error.message,
-      );
-    }
-  }
 
   @override
   Stream<DailyStreamEventDto> streamToday({DateTime? date}) async* {
@@ -180,8 +146,7 @@ String _dateKey(DateTime date) {
 class MockDailyApi implements DailyApi {
   const MockDailyApi();
 
-  @override
-  Future<DailyReadDto> fetchToday({DateTime? date}) async {
+  Future<DailyReadDto> _mockToday({DateTime? date}) async {
     return DailyReadDto(
       date: DateTime.now(),
       title: 'A Quiet Morning',
@@ -196,7 +161,7 @@ class MockDailyApi implements DailyApi {
 
   @override
   Stream<DailyStreamEventDto> streamToday({DateTime? date}) async* {
-    final read = await fetchToday(date: date);
+    final read = await _mockToday(date: date);
     yield DailyStreamEventDto(type: 'final', read: read);
     yield const DailyStreamEventDto(type: 'done');
   }

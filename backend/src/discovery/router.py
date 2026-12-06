@@ -1,11 +1,9 @@
 from typing import Annotated, Literal
-from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, Form, Query, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
-from agents.rollout import require_stream_canary
 from auth.router import CurrentAuthDep, SessionDep, SettingsDep
 from discovery.agent import (
     DiscoveryAgent,
@@ -25,7 +23,6 @@ from discovery.schemas import (
     WordsResponse,
 )
 from discovery.service import (
-    create_discovery,
     delete_discovery,
     focus_discovery,
     get_discovery,
@@ -42,7 +39,6 @@ from discovery.service import (
 from discovery.word_card_agent import WordCardAgent, get_word_card_agent
 from discovery.word_lookup_agent import WordLookupAgent, get_word_lookup_agent
 from errors import ApiError
-from images import ImageError, process_image
 from models import Discovery, PhotoScan
 from ratelimit import DiscoverRateLimitDep
 from sse import encode_sse
@@ -58,53 +54,6 @@ WordLookupAgentDep = Annotated[WordLookupAgent, Depends(get_word_lookup_agent)]
 WordCardAgentDep = Annotated[WordCardAgent, Depends(get_word_card_agent)]
 
 
-@router.post("", response_model=DiscoveryOut, status_code=status.HTTP_201_CREATED)
-async def create(
-    current: CurrentAuthDep,
-    session: SessionDep,
-    agent: DiscoveryAgentDep,
-    settings: SettingsDep,
-    audio_service: WordAudioServiceDep,
-    store: MediaStoreDep,
-    _: DiscoverRateLimitDep,
-    text: Annotated[str | None, Form()] = None,
-    context: Annotated[str | None, Form()] = None,
-    image: Annotated[UploadFile | None, File()] = None,
-) -> DiscoveryOut:
-    image_bytes: bytes | None = None
-    image_media_type: str | None = None
-    image_key: str | None = None
-
-    if image is not None:
-        raw = await image.read()
-        if len(raw) > settings.image_max_bytes:
-            raise ApiError("Image is too large.", code="image_too_large")
-        try:
-            image_bytes, image_media_type, _, _ = process_image(raw, settings.image_max_dimension)
-        except ImageError as exc:
-            raise ApiError("Invalid image.", code="invalid_image") from exc
-        image_key = f"discovery-images/{uuid4()}.jpg"
-        await store.put(image_key, image_bytes, image_media_type)
-
-    try:
-        return await create_discovery(
-            session,
-            current.account.id,
-            text,
-            context,
-            image_bytes,
-            image_media_type,
-            image_key,
-            agent,
-            settings,
-            audio_service,
-        )
-    except Exception:
-        if image_key is not None:
-            await store.delete(image_key)
-        raise
-
-
 @router.post("/stream")
 async def stream_create(
     current: CurrentAuthDep,
@@ -117,8 +66,6 @@ async def stream_create(
     text: Annotated[str, Form()],
     context: Annotated[str | None, Form()] = None,
 ) -> StreamingResponse:
-    require_stream_canary("discovery.stream", current.account.id, settings)
-
     async def events():
         try:
             async for event, data in stream_text_discovery(

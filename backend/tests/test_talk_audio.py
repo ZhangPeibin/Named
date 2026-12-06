@@ -9,6 +9,7 @@ from test_talk import (
     FakeTalkAgent,
     create_conversation,
     create_word,
+    post_turn,
     talk_client,
 )
 
@@ -39,7 +40,8 @@ async def test_talk_message_audio_is_synthesized_in_background(tmp_path) -> None
         _, headers, word_id = await create_word(http, sender, "async-audio@example.com")
         conversation_id = await create_conversation(http, headers, word_id)
 
-        response = await http.post(
+        response = await post_turn(
+            http,
             f"/api/v1/conversations/{conversation_id}/messages",
             headers=headers,
             json={
@@ -104,7 +106,8 @@ async def test_talk_message_audio_stays_synchronous_by_default(tmp_path) -> None
         _, headers, word_id = await create_word(http, sender, "sync-audio@example.com")
         conversation_id = await create_conversation(http, headers, word_id)
 
-        response = await http.post(
+        response = await post_turn(
+            http,
             f"/api/v1/conversations/{conversation_id}/messages",
             headers=headers,
             json={

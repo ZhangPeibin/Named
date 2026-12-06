@@ -21,13 +21,13 @@ class _DelayedTalkApi extends MockTalkApi {
   final gate = Completer<void>();
 
   @override
-  Future<TurnDto> sendMessage({
+  Stream<TalkStreamEvent> streamMessage({
     required String conversationId,
     required String text,
     required String clientMessageId,
-  }) async {
+  }) async* {
     await gate.future;
-    return super.sendMessage(
+    yield* super.streamMessage(
       conversationId: conversationId,
       text: text,
       clientMessageId: clientMessageId,

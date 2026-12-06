@@ -10,7 +10,14 @@ from test_discovery import (
     scene_output,
     word_output,
 )
-from test_talk import FakeTalkAgent, create_conversation, create_word, talk_client
+from test_talk import (
+    FakeTalkAgent,
+    create_conversation,
+    create_word,
+    post_discovery,
+    post_turn,
+    talk_client,
+)
 
 
 @pytest_asyncio.fixture
@@ -55,7 +62,8 @@ async def test_timeline_returns_word_and_talk_items(timeline_env) -> None:
     word_item = without_daily(response.json()["items"])[0]
     assert word_item["conversation_id"] == conversation_id
 
-    await http.post(
+    await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "timeline-1", "text": "I saw a tree."},
@@ -77,7 +85,8 @@ async def test_timeline_type_filter_and_cursor(timeline_env) -> None:
     _, headers, _ = await create_word(http, sender, "filter@example.com")
     await asyncio.sleep(0.02)
     discovery_agent.output = word_output("flower")
-    await http.post(
+    await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "花"},
@@ -156,12 +165,13 @@ async def test_timeline_returns_scene_items(timeline_env) -> None:
     verified = await request_and_verify(http, sender, "scene-timeline@example.com")
     headers = bearer(verified["session_token"])
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "今天在公园里和女儿休息了一会儿"},
     )
-    assert response.status_code == 201
+    assert response.status_code == 200
     discovery_id = response.json()["id"]
 
     response = await http.get("/api/v1/timeline", headers=headers)

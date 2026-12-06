@@ -1,9 +1,10 @@
 import pytest
 import pytest_asyncio
 from sqlalchemy import select
+from streaming import final_response
 from test_discovery import FakeTTSProvider, bearer, discovery_client, request_and_verify
 
-from daily.agent import get_daily_read_agent, get_daily_stream_agent
+from daily.agent import get_daily_stream_agent
 from daily.schemas import DailyReadAgentOutput
 from daily.translation_agent import get_daily_translation_agent
 from main import app
@@ -37,6 +38,29 @@ class FakeDailyReadAgent:
             target_words=target_words[:3],
             question="What did you notice today?",
         )
+
+
+class FakeDailyStreamAdapter:
+    def __init__(self, agent: FakeDailyReadAgent) -> None:
+        self.agent = agent
+
+    async def stream_write(
+        self,
+        *,
+        target_words: list[str],
+        native_language: str,
+        theme: str,
+        learner_context: str,
+        emit,
+    ) -> DailyReadAgentOutput:
+        output = await self.agent.write(
+            target_words=target_words,
+            native_language=native_language,
+            theme=theme,
+            learner_context=learner_context,
+        )
+        await emit(output.passage)
+        return output
 
 
 class FakeDailyTranslationAgent:
@@ -80,15 +104,35 @@ async def daily_env(tmp_path):
         tts,
         str(tmp_path),
     ) as (http, sender, sessions, _discovery, _tts, _card, _lookup):
-        app.dependency_overrides[get_daily_read_agent] = lambda: daily_agent
+        app.dependency_overrides[get_daily_stream_agent] = lambda: FakeDailyStreamAdapter(
+            daily_agent
+        )
         app.dependency_overrides[get_daily_translation_agent] = lambda: translation_agent
         app.dependency_overrides[get_timed_speech_provider] = lambda: FakeTimedSpeechProvider()
         try:
             yield http, sender, daily_agent, translation_agent, tts, sessions
         finally:
-            app.dependency_overrides.pop(get_daily_read_agent, None)
+            app.dependency_overrides.pop(get_daily_stream_agent, None)
             app.dependency_overrides.pop(get_daily_translation_agent, None)
             app.dependency_overrides.pop(get_timed_speech_provider, None)
+
+
+DAILY_STREAM_ERRORS = {
+    "ai_not_configured": 503,
+    "agent_failed": 502,
+    "daily_not_found": 404,
+    "invalid_date": 400,
+    "stream_failed": 502,
+}
+
+
+async def get_daily(http, *, headers=None, params=None):
+    response = await http.get(
+        "/api/v1/daily/read/stream",
+        headers=headers,
+        params=params,
+    )
+    return final_response(response, DAILY_STREAM_ERRORS)
 
 
 @pytest.mark.asyncio
@@ -97,7 +141,7 @@ async def test_daily_read_is_created_once_per_day(daily_env) -> None:
     verified = await request_and_verify(http, sender, "daily@example.com")
     headers = bearer(verified["session_token"])
 
-    first = await http.get("/api/v1/daily/read", headers=headers)
+    first = await get_daily(http, headers=headers)
     assert first.status_code == 200, first.text
     body = first.json()
     assert body["title"] == "A Quiet Morning"
@@ -107,7 +151,7 @@ async def test_daily_read_is_created_once_per_day(daily_env) -> None:
     assert body["target_words"]
     assert agent.calls
 
-    second = await http.get("/api/v1/daily/read", headers=headers)
+    second = await get_daily(http, headers=headers)
     assert second.status_code == 200, second.text
     assert second.json()["passage"] == body["passage"]
     assert len(agent.calls) == 1
@@ -118,7 +162,7 @@ async def test_daily_read_is_created_once_per_day(daily_env) -> None:
 @pytest.mark.asyncio
 async def test_daily_read_requires_auth(daily_env) -> None:
     http, _, _, _, _, _ = daily_env
-    response = await http.get("/api/v1/daily/read")
+    response = await get_daily(http)
     assert response.status_code == 401
 
 
@@ -128,7 +172,7 @@ async def test_daily_translation_is_sentence_aligned_and_cached(daily_env) -> No
     verified = await request_and_verify(http, sender, "daily-translation@example.com")
     headers = bearer(verified["session_token"])
 
-    reading = await http.get("/api/v1/daily/read", headers=headers)
+    reading = await get_daily(http, headers=headers)
     assert reading.status_code == 200, reading.text
 
     first = await http.get("/api/v1/daily/read/translation", headers=headers)
@@ -152,7 +196,7 @@ async def test_daily_read_completion_is_idempotent(daily_env) -> None:
     verified = await request_and_verify(http, sender, "daily-complete@example.com")
     headers = bearer(verified["session_token"])
 
-    reading = await http.get("/api/v1/daily/read", headers=headers)
+    reading = await get_daily(http, headers=headers)
     assert reading.status_code == 200, reading.text
 
     first = await http.post(
@@ -175,7 +219,7 @@ async def test_daily_read_completion_is_idempotent(daily_env) -> None:
     assert second.status_code == 200, second.text
     assert second.json()["duration_seconds"] == 126
 
-    refreshed = await http.get("/api/v1/daily/read", headers=headers)
+    refreshed = await get_daily(http, headers=headers)
     assert refreshed.status_code == 200, refreshed.text
     assert refreshed.json()["completed"] is True
     assert refreshed.json()["streak"] == 1
@@ -187,20 +231,20 @@ async def test_daily_read_can_be_opened_by_date(daily_env) -> None:
     verified = await request_and_verify(http, sender, "daily-date@example.com")
     headers = bearer(verified["session_token"])
 
-    today = await http.get("/api/v1/daily/read", headers=headers)
+    today = await get_daily(http, headers=headers)
     assert today.status_code == 200, today.text
     reading_date = today.json()["date"]
 
-    historical = await http.get(
-        "/api/v1/daily/read",
+    historical = await get_daily(
+        http,
         headers=headers,
         params={"date": reading_date},
     )
     assert historical.status_code == 200, historical.text
     assert historical.json()["passage"] == today.json()["passage"]
 
-    invalid = await http.get(
-        "/api/v1/daily/read",
+    invalid = await get_daily(
+        http,
         headers=headers,
         params={"date": "not-a-date"},
     )
@@ -222,7 +266,7 @@ async def test_daily_read_uses_learner_context_and_completion_writes_memory(dail
     )
     assert item.status_code == 201, item.text
 
-    reading = await http.get("/api/v1/daily/read", headers=headers)
+    reading = await get_daily(http, headers=headers)
     assert reading.status_code == 200, reading.text
     assert "gardening" in agent.contexts[-1]
 

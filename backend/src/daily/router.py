@@ -4,23 +4,18 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
-from agents.rollout import require_stream_canary
 from auth.router import CurrentAuthDep, SessionDep, SettingsDep
 from daily.agent import (
-    DailyReadAgent,
     DailyStreamAgent,
-    get_daily_read_agent,
     get_daily_stream_agent,
 )
 from daily.schemas import (
     DailyCompleteIn,
     DailyCompleteOut,
-    DailyReadOut,
     DailyTranslationOut,
 )
 from daily.service import (
     complete_daily_read,
-    get_daily_read,
     get_daily_translation,
     stream_daily_read,
 )
@@ -49,29 +44,8 @@ def _reading_date(value: str | None) -> date | None:
         ) from exc
 
 
-DailyReadAgentDep = Annotated[DailyReadAgent, Depends(get_daily_read_agent)]
 DailyStreamAgentDep = Annotated[DailyStreamAgent, Depends(get_daily_stream_agent)]
 DailyTranslationAgentDep = Annotated[DailyTranslationAgent, Depends(get_daily_translation_agent)]
-
-
-@router.get("/read", response_model=DailyReadOut)
-async def read_daily(
-    current: CurrentAuthDep,
-    session: SessionDep,
-    settings: SettingsDep,
-    agent: DailyReadAgentDep,
-    timed_speech: TimedSpeechServiceDep,
-    _: TalkRateLimitDep,
-    reading_date: Annotated[str | None, Query(alias="date")] = None,
-) -> DailyReadOut:
-    return await get_daily_read(
-        session,
-        account_id=current.account.id,
-        agent=agent,
-        timed_speech=timed_speech,
-        settings=settings,
-        reading_date=_reading_date(reading_date),
-    )
 
 
 @router.get("/read/stream")
@@ -84,8 +58,6 @@ async def stream_daily_reading(
     _: TalkRateLimitDep,
     reading_date: Annotated[str | None, Query(alias="date")] = None,
 ) -> StreamingResponse:
-    require_stream_canary("daily.stream", current.account.id, settings)
-
     async def events():
         try:
             async for event, data in stream_daily_read(

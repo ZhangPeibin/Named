@@ -95,24 +95,16 @@ class TimelineController extends AsyncNotifier<TimelineState> {
     try {
       final discover = ref.read(discoverRepositoryProvider);
       Discovery? discovery;
-      try {
-        await for (final event in discover.streamText(text: text)) {
-          if (event.type == 'focus') {
-            _updatePending(pendingId, label: event.labelEn, kind: event.kind);
-          } else if (event.type == 'final' && event.discovery != null) {
-            discovery = event.discovery;
-          } else if (event.type == 'error') {
-            throw ApiException(
-              type: ApiExceptionType.badResponse,
-              message: event.message ?? 'The discovery stream failed.',
-            );
-          }
-        }
-      } on ApiException catch (error) {
-        if (error.statusCode == 404 || error.statusCode == 405) {
-          discovery = await discover.createText(text: text);
-        } else {
-          rethrow;
+      await for (final event in discover.streamText(text: text)) {
+        if (event.type == 'focus') {
+          _updatePending(pendingId, label: event.labelEn, kind: event.kind);
+        } else if (event.type == 'final' && event.discovery != null) {
+          discovery = event.discovery;
+        } else if (event.type == 'error') {
+          throw ApiException(
+            type: ApiExceptionType.badResponse,
+            message: event.message ?? 'The discovery stream failed.',
+          );
         }
       }
       if (discovery == null) {

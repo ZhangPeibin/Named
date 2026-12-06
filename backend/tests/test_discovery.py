@@ -4,15 +4,16 @@ from io import BytesIO
 
 import pytest
 import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
+from streaming import final_response
 
 from config import Settings, get_settings
 from database import get_session
-from discovery.agent import AgentFailed, get_discovery_agent
+from discovery.agent import AgentFailed, get_discovery_agent, get_discovery_stream_agent
 from discovery.schemas import (
     DiscoveryAgentOutput,
     DiscoveryFocus,
@@ -258,6 +259,16 @@ class FakeWordLookupAgent:
         }.get(text, text)
 
 
+class FakeDiscoveryStreamAgent:
+    def __init__(self, agent: FakeDiscoveryAgent) -> None:
+        self.agent = agent
+
+    async def analyze_stream(self, text, native_language, *, context=None, emit):
+        output = await self.agent.analyze(text, native_language, context=context)
+        await emit(output)
+        return output
+
+
 @asynccontextmanager
 async def discovery_client(
     agent: FakeDiscoveryAgent,
@@ -303,6 +314,7 @@ async def discovery_client(
     app.dependency_overrides[get_email_sender] = lambda: sender
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_discovery_agent] = lambda: agent
+    app.dependency_overrides[get_discovery_stream_agent] = lambda: FakeDiscoveryStreamAgent(agent)
     app.dependency_overrides[get_tts_provider] = lambda: tts
     app.dependency_overrides[get_word_card_agent] = lambda: card_agent
     app.dependency_overrides[get_word_lookup_agent] = lambda: lookup_agent
@@ -343,6 +355,20 @@ async def lookup_env(tmp_path):
         yield http, sender, sessions, discovery, tts_service, card_agent, lookup_agent
 
 
+DISCOVERY_STREAM_ERRORS = {
+    "input_required": 400,
+    "ai_not_configured": 503,
+    "agent_failed": 502,
+    "discovery_agent_failed": 502,
+    "stream_failed": 502,
+}
+
+
+async def post_discovery(http, url: str = "/api/v1/discoveries", **kwargs) -> Response:
+    response = await http.post(url + "/stream", **kwargs)
+    return final_response(response, DISCOVERY_STREAM_ERRORS)
+
+
 def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
@@ -371,12 +397,13 @@ async def test_text_discovery_auto_ready(discovery_env) -> None:
     verified = await request_and_verify(http, sender, "discover@example.com")
     headers = bearer(verified["session_token"])
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "树", "context": "今天在公园里看到一棵树"},
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == "ready"
     assert body["focus_kind"] == "word"
@@ -404,12 +431,13 @@ async def test_scene_discovery_is_ready(discovery_env) -> None:
     verified = await request_and_verify(http, sender, "scene@example.com")
     headers = bearer(verified["session_token"])
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "今天在公园里和女儿休息了一会儿"},
     )
-    assert response.status_code == 201
+    assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ready"
     assert body["focus_kind"] == "scene"
@@ -428,12 +456,13 @@ async def test_english_scene_correction(discovery_env) -> None:
     verified = await request_and_verify(http, sender, "scene-en@example.com")
     headers = bearer(verified["session_token"])
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "I very like the tree."},
     )
-    assert response.status_code == 201
+    assert response.status_code == 200
     body = response.json()
     assert body["focus_kind"] == "scene"
     assert body["scene"]["natural_english"] == "I really like the tree."
@@ -447,12 +476,13 @@ async def test_discovery_is_isolated(discovery_env) -> None:
     first = await request_and_verify(http, sender, "first-discovery@example.com")
     second = await request_and_verify(http, sender, "second-discovery@example.com")
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=bearer(first["session_token"]),
         data={"text": "树"},
     )
-    assert response.status_code == 201
+    assert response.status_code == 200
     discovery_id = response.json()["id"]
 
     response = await http.get(
@@ -468,7 +498,8 @@ async def test_agent_failure_returns_502(discovery_env) -> None:
     verified = await request_and_verify(http, sender, "fail@example.com")
     agent.fail = True
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=bearer(verified["session_token"]),
         data={"text": "树"},
@@ -482,7 +513,8 @@ async def test_blank_text_is_rejected(discovery_env) -> None:
     http, sender, _, _, _ = discovery_env
     verified = await request_and_verify(http, sender, "blank@example.com")
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=bearer(verified["session_token"]),
         data={"text": "   "},
@@ -509,33 +541,36 @@ async def test_cached_word_skips_the_discovery_agent(discovery_env) -> None:
     verified = await request_and_verify(http, sender, "cached-word@example.com")
     headers = bearer(verified["session_token"])
 
-    first = await http.post(
+    first = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "树"},
     )
-    assert first.status_code == 201, first.text
+    assert first.status_code == 200, first.text
     assert first.json()["word"]["spelling"] == "tree"
     assert len(agent.calls) == 1
 
-    second = await http.post(
+    second = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "tree"},
     )
-    assert second.status_code == 201, second.text
+    assert second.status_code == 200, second.text
     body = second.json()
     assert body["word"]["spelling"] == "tree"
     assert body["status"] == "ready"
     assert body["audio"]["us"]["status"] == "unavailable"
     assert len(agent.calls) == 1
 
-    third = await http.post(
+    third = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "Tree"},
     )
-    assert third.status_code == 201, third.text
+    assert third.status_code == 200, third.text
     assert third.json()["word"]["spelling"] == "tree"
     assert len(agent.calls) == 1
 
@@ -546,12 +581,13 @@ async def test_card_content_is_not_returned_as_full(discovery_env) -> None:
     verified = await request_and_verify(http, sender, "card-isolation@example.com")
     headers = bearer(verified["session_token"])
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "树"},
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     body = response.json()
     word_id = body["word_id"]
 
@@ -625,12 +661,13 @@ async def test_lookup_card_prefers_existing_full_content(lookup_env) -> None:
     verified = await request_and_verify(http, sender, "lookup-full@example.com")
     headers = bearer(verified["session_token"])
 
-    created = await http.post(
+    created = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "树"},
     )
-    assert created.status_code == 201, created.text
+    assert created.status_code == 200, created.text
     assert len(discovery.calls) == 1
 
     response = await http.get(
@@ -769,12 +806,13 @@ async def test_word_details_returns_existing_full_without_generation(lookup_env)
     verified = await request_and_verify(http, sender, "details-existing@example.com")
     headers = bearer(verified["session_token"])
 
-    created = await http.post(
+    created = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "树"},
     )
-    assert created.status_code == 201, created.text
+    assert created.status_code == 200, created.text
     word_id = created.json()["word_id"]
     assert len(discovery.calls) == 1
 
@@ -815,12 +853,13 @@ async def test_word_audio_is_generated_and_cached(discovery_env) -> None:
     verified = await request_and_verify(http, sender, "audio@example.com")
     headers = bearer(verified["session_token"])
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "树"},
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     body = response.json()
     assert body["word"]["spelling"] == "tree"
     assert body["audio"]["us"]["status"] == "unavailable"
@@ -850,12 +889,13 @@ async def test_tts_failure_does_not_block_word_content(discovery_env) -> None:
     verified = await request_and_verify(http, sender, "audio-fail@example.com")
     tts.fail = True
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=bearer(verified["session_token"]),
         data={"text": "树"},
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     body = response.json()
     assert body["word"]["spelling"] == "tree"
     assert body["audio"]["us"]["status"] == "unavailable"
@@ -885,88 +925,6 @@ def png_bytes() -> bytes:
 
 
 @pytest.mark.asyncio
-async def test_image_discovery_and_delete(discovery_env) -> None:
-    http, sender, _, agent, _ = discovery_env
-    verified = await request_and_verify(http, sender, "image@example.com")
-    headers = bearer(verified["session_token"])
-
-    response = await http.post(
-        "/api/v1/discoveries",
-        headers=headers,
-        files={"image": ("tree.png", png_bytes(), "image/png")},
-        data={"text": "树"},
-    )
-    assert response.status_code == 201, response.text
-    body = response.json()
-    assert body["input_type"] == "image"
-    assert body["image_url"]
-    assert agent.calls[-1][4] is not None
-
-    image = await http.get(body["image_url"], headers=headers)
-    assert image.status_code == 200
-    assert image.headers["content-type"] == "image/jpeg"
-    assert image.content.startswith(b"\xff\xd8")
-
-    other = await request_and_verify(http, sender, "image-other@example.com")
-    response = await http.get(
-        body["image_url"],
-        headers=bearer(other["session_token"]),
-    )
-    assert response.status_code == 404
-
-    response = await http.delete(f"/api/v1/discoveries/{body['id']}", headers=headers)
-    assert response.status_code == 204
-
-    response = await http.get(body["image_url"], headers=headers)
-    assert response.status_code == 404
-
-    response = await http.get(f"/api/v1/discoveries/{body['id']}", headers=headers)
-    assert response.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_image_only_discovery_is_allowed(discovery_env) -> None:
-    http, sender, _, agent, _ = discovery_env
-    verified = await request_and_verify(http, sender, "image-only@example.com")
-
-    response = await http.post(
-        "/api/v1/discoveries",
-        headers=bearer(verified["session_token"]),
-        files={"image": ("tree.png", png_bytes(), "image/png")},
-    )
-    assert response.status_code == 201, response.text
-    assert response.json()["input_type"] == "image"
-    assert agent.calls[-1][0] == ""
-
-
-@pytest.mark.asyncio
-async def test_invalid_image_is_rejected(discovery_env) -> None:
-    http, sender, _, _, _ = discovery_env
-    verified = await request_and_verify(http, sender, "bad-image@example.com")
-
-    response = await http.post(
-        "/api/v1/discoveries",
-        headers=bearer(verified["session_token"]),
-        files={"image": ("bad.png", b"not-an-image", "image/png")},
-    )
-    assert response.status_code == 400
-    assert response.json()["code"] == "invalid_image"
-
-
-@pytest.mark.asyncio
-async def test_missing_text_and_image_is_rejected(discovery_env) -> None:
-    http, sender, _, _, _ = discovery_env
-    verified = await request_and_verify(http, sender, "empty-input@example.com")
-
-    response = await http.post(
-        "/api/v1/discoveries",
-        headers=bearer(verified["session_token"]),
-    )
-    assert response.status_code == 400
-    assert response.json()["code"] == "input_required"
-
-
-@pytest.mark.asyncio
 async def test_discover_rate_limit(tmp_path) -> None:
     agent = FakeDiscoveryAgent()
     tts = FakeTTSProvider()
@@ -982,14 +940,16 @@ async def test_discover_rate_limit(tmp_path) -> None:
         verified = await request_and_verify(http, sender, "rate-discover@example.com")
         headers = bearer(verified["session_token"])
 
-        first = await http.post(
+        first = await post_discovery(
+            http,
             "/api/v1/discoveries",
             headers=headers,
             data={"text": "树"},
         )
-        assert first.status_code == 201
+        assert first.status_code == 200
 
-        second = await http.post(
+        second = await post_discovery(
+            http,
             "/api/v1/discoveries",
             headers=headers,
             data={"text": "树"},
@@ -1006,10 +966,10 @@ async def test_identical_text_discovery_is_reused_within_cooldown(discovery_env)
     headers = bearer(verified["session_token"])
     agent.output = word_output("tree")
 
-    first = await http.post("/api/v1/discoveries", headers=headers, data={"text": "树"})
-    second = await http.post("/api/v1/discoveries", headers=headers, data={"text": "树"})
-    assert first.status_code == 201
-    assert second.status_code == 201
+    first = await post_discovery(http, "/api/v1/discoveries", headers=headers, data={"text": "树"})
+    second = await post_discovery(http, "/api/v1/discoveries", headers=headers, data={"text": "树"})
+    assert first.status_code == 200
+    assert second.status_code == 200
     assert first.json()["id"] == second.json()["id"]
     assert len(agent.calls) == 1
 
@@ -1021,10 +981,12 @@ async def test_words_are_deduplicated_and_progress_is_tracked(discovery_env) -> 
     headers = bearer(verified["session_token"])
 
     agent.output = word_output("tree")
-    first = await http.post("/api/v1/discoveries", headers=headers, data={"text": "树"})
-    assert first.status_code == 201
-    second = await http.post("/api/v1/discoveries", headers=headers, data={"text": "tree"})
-    assert second.status_code == 201
+    first = await post_discovery(http, "/api/v1/discoveries", headers=headers, data={"text": "树"})
+    assert first.status_code == 200
+    second = await post_discovery(
+        http, "/api/v1/discoveries", headers=headers, data={"text": "tree"}
+    )
+    assert second.status_code == 200
 
     response = await http.get("/api/v1/words", headers=headers)
     assert response.status_code == 200, response.text
@@ -1057,8 +1019,10 @@ async def test_word_attempt_is_tracked_and_moves_status(discovery_env) -> None:
     headers = bearer(verified["session_token"])
     agent.output = word_output("tree")
 
-    created = await http.post("/api/v1/discoveries", headers=headers, data={"text": "树"})
-    assert created.status_code == 201
+    created = await post_discovery(
+        http, "/api/v1/discoveries", headers=headers, data={"text": "树"}
+    )
+    assert created.status_code == 200
     word_id = created.json()["word_id"]
 
     attempt = await http.post(
@@ -1090,7 +1054,8 @@ async def test_word_attempt_rejects_another_account(discovery_env) -> None:
     other = await request_and_verify(http, sender, "attempt-other@example.com")
     agent.output = word_output("tree")
 
-    created = await http.post(
+    created = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=bearer(owner["session_token"]),
         data={"text": "树"},

@@ -188,41 +188,6 @@ async def _persist_ask(
     return _thread_out(thread, await _messages(session, thread.id))
 
 
-async def ask_question(
-    session: AsyncSession,
-    *,
-    account_id: str,
-    text: str,
-    context: QuestionContextIn | None,
-    agent: QuestionAgent,
-) -> QuestionThreadOut:
-    native_language = await _native_language(session, account_id)
-    context_type = context.type if context is not None else None
-    context_ref = context.ref if context is not None else None
-    context_quote = context.quote if context is not None else None
-    if context_type == "none":
-        context_type = None
-
-    result = await _run_agent(
-        agent,
-        text=text,
-        native_language=native_language,
-        companion_context=await _companion_context(session, account_id),
-        context_type=context_type,
-        context_quote=context_quote,
-        history=[],
-    )
-    return await _persist_ask(
-        session,
-        account_id=account_id,
-        text=text,
-        context_type=context_type,
-        context_ref=context_ref,
-        context_quote=context_quote,
-        result=result,
-    )
-
-
 async def stream_ask_question(
     session: AsyncSession,
     *,

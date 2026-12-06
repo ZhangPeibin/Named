@@ -1194,49 +1194,35 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     final assistantIndex = _useMessages.length - 1;
     try {
       PracticeReply? reply;
-      try {
-        await for (final event
-            in ref
-                .read(practiceRepositoryProvider)
-                .streamReply(
-                  wordId: word.id,
-                  text: text,
-                  history: List.of(_useHistory),
-                )) {
-          if (!mounted) {
-            return;
-          }
-          if (event.type == 'delta') {
-            final delta = event.text ?? '';
-            if (delta.isNotEmpty) {
-              setState(() {
-                _useMessages[assistantIndex] = _UseMessage(
-                  text: _useMessages[assistantIndex].text + delta,
-                  isLearner: false,
-                );
-              });
-              _scrollUseToBottom();
-            }
-          } else if (event.type == 'final' && event.reply != null) {
-            reply = event.reply;
-          } else if (event.type == 'error') {
-            throw ApiException(
-              type: ApiExceptionType.badResponse,
-              message: event.message ?? context.t.practice.useError,
-            );
-          }
-        }
-      } on ApiException catch (error) {
-        if (error.statusCode == 404 || error.statusCode == 405) {
-          reply = await ref
+      await for (final event
+          in ref
               .read(practiceRepositoryProvider)
-              .reply(
+              .streamReply(
                 wordId: word.id,
                 text: text,
                 history: List.of(_useHistory),
+              )) {
+        if (!mounted) {
+          return;
+        }
+        if (event.type == 'delta') {
+          final delta = event.text ?? '';
+          if (delta.isNotEmpty) {
+            setState(() {
+              _useMessages[assistantIndex] = _UseMessage(
+                text: _useMessages[assistantIndex].text + delta,
+                isLearner: false,
               );
-        } else {
-          rethrow;
+            });
+            _scrollUseToBottom();
+          }
+        } else if (event.type == 'final' && event.reply != null) {
+          reply = event.reply;
+        } else if (event.type == 'error') {
+          throw ApiException(
+            type: ApiExceptionType.badResponse,
+            message: event.message ?? context.t.practice.useError,
+          );
         }
       }
       final result = reply;

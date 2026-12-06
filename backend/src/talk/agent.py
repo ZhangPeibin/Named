@@ -7,20 +7,6 @@ from agents import AgentRuntime, AgentSpec, get_agent_runtime, register
 from agents.persona import companion_prompt
 from talk.schemas import HelpSuggestion, OpenerResponse, TalkResponse
 
-
-class TalkAgent(Protocol):
-    async def respond(
-        self,
-        *,
-        native_language: str,
-        focus_context: str,
-        learner_context: str,
-        companion_context: str,
-        history: list[dict[str, str]],
-        user_text: str,
-    ) -> TalkResponse: ...
-
-
 SYSTEM_PROMPT = companion_prompt("""
 Conversation style:
 - Respond to the learner's meaning first.
@@ -182,31 +168,6 @@ def _talk_prompt(
     )
 
 
-class PydanticAITalkAgent:
-    def __init__(self, runtime: AgentRuntime) -> None:
-        self._runtime = runtime
-
-    async def respond(
-        self,
-        *,
-        native_language: str,
-        focus_context: str,
-        learner_context: str,
-        companion_context: str,
-        history: list[dict[str, str]],
-        user_text: str,
-    ) -> TalkResponse:
-        prompt = _talk_prompt(
-            native_language=native_language,
-            focus_context=focus_context,
-            learner_context=learner_context,
-            companion_context=companion_context,
-            history=history,
-            user_text=user_text,
-        )
-        return await self._runtime.run(SPEC, prompt)
-
-
 class PydanticAITalkStreamAgent:
     def __init__(self, runtime: AgentRuntime) -> None:
         self._runtime = runtime
@@ -231,11 +192,6 @@ class PydanticAITalkStreamAgent:
             user_text=user_text,
         )
         return await self._runtime.stream(SPEC, prompt, on_delta=emit)
-
-
-@lru_cache
-def get_talk_agent() -> TalkAgent:
-    return PydanticAITalkAgent(get_agent_runtime())
 
 
 @lru_cache

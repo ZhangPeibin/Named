@@ -771,7 +771,7 @@ async def test_openapi_and_problem_json(client) -> None:
     assert response.status_code == 200
     paths = response.json()["paths"]
     assert "/api/v1/auth/code" in paths
-    assert "/api/v1/conversations/{conversation_id}/messages" in paths
+    assert "/api/v1/conversations/{conversation_id}/messages/stream" in paths
 
     live = await http.get("/health/live")
     assert live.status_code == 200

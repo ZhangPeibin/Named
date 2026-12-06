@@ -6,16 +6,16 @@ from datetime import timedelta
 
 import pytest
 import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
+from streaming import final_response
 from test_discovery import (
     FakeDiscoveryAgent,
     FakeEmailSender,
     FakeTTSProvider,
     bearer,
-    png_bytes,
     request_and_verify,
     scene_output,
 )
@@ -23,7 +23,7 @@ from test_discovery import (
 from clock import utcnow
 from config import Settings, get_settings
 from database import get_session
-from discovery.agent import get_discovery_agent
+from discovery.agent import get_discovery_agent, get_discovery_stream_agent
 from discovery.word_lookup_agent import get_word_lookup_agent
 from experience.schemas import ExperienceCandidate, ExperienceExtraction
 from experience.service import process_due_experience_jobs
@@ -43,7 +43,12 @@ from sentence.agent import get_sentence_agent
 from sentence.schemas import SentenceAgentOutput, SentenceChunk, SentenceKeyWord
 from stt.deps import get_transcription_provider
 from stt.provider import STTNoSpeech, STTNotConfigured
-from talk.agent import AgentFailed, get_help_agent, get_opener_agent, get_talk_agent
+from talk.agent import (
+    AgentFailed,
+    get_help_agent,
+    get_opener_agent,
+    get_talk_stream_agent,
+)
 from talk.schemas import (
     Annotation,
     Correction,
@@ -139,6 +144,14 @@ class FakeExperienceAgent:
         return self.extraction
 
 
+class FakeDiscoveryStreamAgent:
+    def __init__(self, agent) -> None:
+        self.agent = agent
+
+    async def analyze_stream(self, text, native_language, *, context=None, emit):
+        return await self.agent.analyze(text, native_language, context=context)
+
+
 class FakeTalkAgent:
     def __init__(self) -> None:
         self.calls: list[dict] = []
@@ -188,6 +201,28 @@ class FakeTalkAgent:
         if self.fail:
             raise AgentFailed("provider failed")
         return self.response
+
+    async def stream(
+        self,
+        *,
+        native_language: str,
+        focus_context: str,
+        learner_context: str,
+        companion_context: str,
+        history: list[dict[str, str]],
+        user_text: str,
+        emit,
+    ) -> TalkResponse:
+        response = await self.respond(
+            native_language=native_language,
+            focus_context=focus_context,
+            learner_context=learner_context,
+            companion_context=companion_context,
+            history=history,
+            user_text=user_text,
+        )
+        await emit(response.reply)
+        return response
 
 
 class FakeHelpAgent:
@@ -304,7 +339,10 @@ async def talk_client(
     app.dependency_overrides[get_email_sender] = lambda: sender
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_discovery_agent] = lambda: discovery_agent
-    app.dependency_overrides[get_talk_agent] = lambda: talk_agent
+    app.dependency_overrides[get_discovery_stream_agent] = lambda: FakeDiscoveryStreamAgent(
+        discovery_agent
+    )
+    app.dependency_overrides[get_talk_stream_agent] = lambda: talk_agent
     app.dependency_overrides[get_help_agent] = lambda: help_agent or FakeHelpAgent()
     app.dependency_overrides[get_word_lookup_agent] = lambda: FakeWordLookupAgent()
     app.dependency_overrides[get_sentence_agent] = lambda: FakeSentenceAgent()
@@ -332,15 +370,44 @@ async def talk_env(tmp_path):
         yield http, sender, sessions, discovery_agent, talk_agent, tts
 
 
+TALK_STREAM_ERRORS = {
+    "conversation_not_found": 404,
+    "conversation_ended": 409,
+    "transcript_unconfirmed": 400,
+    "talk_agent_failed": 502,
+    "ai_not_configured": 503,
+    "stream_failed": 502,
+}
+
+
+async def post_turn(http, url: str, **kwargs) -> Response:
+    response = await http.post(url.replace("/messages", "/messages/stream"), **kwargs)
+    return final_response(response, TALK_STREAM_ERRORS)
+
+
+DISCOVERY_STREAM_ERRORS = {
+    "input_required": 400,
+    "ai_not_configured": 503,
+    "agent_failed": 502,
+    "stream_failed": 502,
+}
+
+
+async def post_discovery(http, url: str = "/api/v1/discoveries", **kwargs) -> Response:
+    response = await http.post(url + "/stream", **kwargs)
+    return final_response(response, DISCOVERY_STREAM_ERRORS)
+
+
 async def create_word(http, sender, email: str) -> tuple[dict, dict[str, str], str]:
     verified = await request_and_verify(http, sender, email)
     headers = bearer(verified["session_token"])
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "树"},
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     return verified, headers, response.json()["word_id"]
 
 
@@ -433,7 +500,8 @@ async def test_create_conversation_and_send_message(talk_env) -> None:
     _, headers, word_id = await create_word(http, sender, "talk@example.com")
     conversation_id = await create_conversation(http, headers, word_id)
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={
@@ -473,7 +541,8 @@ async def test_identity_memory_is_saved_to_about(talk_env) -> None:
         MemoryCandidate(kind="identity", text="my name is Li", confidence=0.95),
     ]
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "identity-1", "text": "My name is Li."},
@@ -493,7 +562,8 @@ async def test_talk_can_rename_companion(talk_env) -> None:
     conversation_id = await create_conversation(http, headers, word_id)
     agent.response.companion_name = "Momo"
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "rename-1", "text": "Call yourself Momo."},
@@ -512,7 +582,8 @@ async def test_used_word_is_recorded_in_progress(talk_env) -> None:
     _, headers, word_id = await create_word(http, sender, "usage@example.com")
     conversation_id = await create_conversation(http, headers, word_id)
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={
@@ -541,7 +612,8 @@ async def test_word_usage_requires_a_whole_word(talk_env) -> None:
     for index, text in enumerate(
         ["The treehouse is big.", "Two trees stand there.", "I like this podcast."]
     ):
-        response = await http.post(
+        response = await post_turn(
+            http,
             f"/api/v1/conversations/{conversation_id}/messages",
             headers=headers,
             json={"client_message_id": f"boundary-{index}", "text": text},
@@ -560,7 +632,8 @@ async def test_scene_conversation_does_not_record_word_usage(talk_env) -> None:
     verified = await request_and_verify(http, sender, "usage-scene@example.com")
     headers = bearer(verified["session_token"])
 
-    created = await http.post(
+    created = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "今天在公园里和女儿休息了一会儿"},
@@ -578,7 +651,8 @@ async def test_scene_conversation_does_not_record_word_usage(talk_env) -> None:
     )
     conversation_id = conversation.json()["id"]
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "scene-usage", "text": "I sat under the tree."},
@@ -602,11 +676,14 @@ async def test_conversation_can_disable_memory(talk_env) -> None:
     )
     assert item.status_code == 201
 
-    created = await http.post("/api/v1/discoveries", headers=headers, data={"text": "树"})
+    created = await post_discovery(
+        http, "/api/v1/discoveries", headers=headers, data={"text": "树"}
+    )
     word_id = created.json()["word_id"]
     conversation_id = await create_conversation(http, headers, word_id)
 
-    first = await http.post(
+    first = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "memory-1", "text": "Look at this tree."},
@@ -622,7 +699,8 @@ async def test_conversation_can_disable_memory(talk_env) -> None:
     assert patched.status_code == 200, patched.text
     assert patched.json()["use_memory"] is False
 
-    second = await http.post(
+    second = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "memory-2", "text": "The leaves are green."},
@@ -660,12 +738,14 @@ async def test_message_idempotency(talk_env) -> None:
         "text": "I am growing mint on my balcony.",
     }
 
-    first = await http.post(
+    first = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json=payload,
     )
-    second = await http.post(
+    second = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json=payload,
@@ -690,7 +770,8 @@ async def test_agent_failure_then_retry(talk_env) -> None:
     payload = {"client_message_id": "retry-message", "text": "I like this tree."}
 
     agent.fail = True
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json=payload,
@@ -707,7 +788,8 @@ async def test_agent_failure_then_retry(talk_env) -> None:
     user_id = messages[0]["id"]
 
     agent.fail = False
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json=payload,
@@ -729,7 +811,8 @@ async def test_tts_failure_does_not_block_reply(talk_env) -> None:
     conversation_id = await create_conversation(http, headers, word_id)
     tts.fail = True
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "tts-fail", "text": "I like this tree."},
@@ -747,7 +830,8 @@ async def test_chinese_user_message_gets_english_hint(talk_env) -> None:
     conversation_id = await create_conversation(http, headers, word_id)
     agent.response.user_english = "I saw a tree."
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "zh-1", "text": "我看到一棵树。"},
@@ -772,7 +856,8 @@ async def test_english_message_gets_complete_accurate_english(talk_env) -> None:
     conversation_id = await create_conversation(http, headers, word_id)
     agent.response.user_english = "She goes to school."
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "accurate-english-1", "text": "She go to school."},
@@ -788,7 +873,8 @@ async def test_natural_english_does_not_get_duplicate_hint(talk_env) -> None:
     conversation_id = await create_conversation(http, headers, word_id)
     agent.response.user_english = "I saw a tree."
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "natural-english-1", "text": "I saw a tree."},
@@ -884,12 +970,13 @@ async def test_challenge_lifecycle(talk_env) -> None:
     http, sender, _, _, _, _ = talk_env
     verified = await request_and_verify(http, sender, "challenge@example.com")
     headers = bearer(verified["session_token"])
-    discovery = await http.post(
+    discovery = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "树"},
     )
-    assert discovery.status_code == 201
+    assert discovery.status_code == 200
     discovery_id = discovery.json()["id"]
 
     response = await http.post(
@@ -963,7 +1050,8 @@ async def test_voice_transcript_must_be_confirmed(talk_env) -> None:
     _, headers, word_id = await create_word(http, sender, "voice@example.com")
     conversation_id = await create_conversation(http, headers, word_id)
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={
@@ -976,7 +1064,8 @@ async def test_voice_transcript_must_be_confirmed(talk_env) -> None:
     assert response.status_code == 400
     assert response.json()["code"] == "transcript_unconfirmed"
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={
@@ -1003,7 +1092,8 @@ async def test_conversation_is_isolated(talk_env) -> None:
     )
     assert_problem(response, 404, "conversation_not_found")
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=second_headers,
         json={"client_message_id": "intruder", "text": "Hello."},
@@ -1024,7 +1114,8 @@ async def test_ended_conversation_rejects_messages(talk_env) -> None:
     assert response.status_code == 200
     assert response.json()["status"] == "ended"
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "after-end", "text": "Still there?"},
@@ -1039,12 +1130,13 @@ async def test_scene_conversation_uses_scene_context(talk_env) -> None:
     verified = await request_and_verify(http, sender, "scene-talk@example.com")
     headers = bearer(verified["session_token"])
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "今天在公园里和女儿休息了一会儿"},
     )
-    assert response.status_code == 201
+    assert response.status_code == 200
     discovery_id = response.json()["id"]
 
     response = await http.post(
@@ -1062,7 +1154,8 @@ async def test_scene_conversation_uses_scene_context(talk_env) -> None:
     assert response.status_code == 201
     conversation_id = response.json()["id"]
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "scene-message", "text": "I sat under the tree."},
@@ -1102,14 +1195,16 @@ async def test_talk_rate_limit(tmp_path) -> None:
         _, headers, word_id = await create_word(http, sender, "rate-talk@example.com")
         conversation_id = await create_conversation(http, headers, word_id)
 
-        first = await http.post(
+        first = await post_turn(
+            http,
             f"/api/v1/conversations/{conversation_id}/messages",
             headers=headers,
             json={"client_message_id": "rate-1", "text": "Hello."},
         )
         assert first.status_code == 200
 
-        second = await http.post(
+        second = await post_turn(
+            http,
             f"/api/v1/conversations/{conversation_id}/messages",
             headers=headers,
             json={"client_message_id": "rate-2", "text": "Hello again."},
@@ -1147,27 +1242,15 @@ async def test_p0_end_to_end_journey(talk_env) -> None:
     assert response.status_code == 200
     assert response.json()["text"] == "growing herbs"
 
-    response = await http.post(
+    response = await post_discovery(
+        http,
         "/api/v1/discoveries",
         headers=headers,
         data={"text": "树"},
     )
-    assert response.status_code == 201
+    assert response.status_code == 200
     word_id = response.json()["word_id"]
     assert response.json()["audio"]["us"]["status"] == "unavailable"
-
-    response = await http.post(
-        "/api/v1/discoveries",
-        headers=headers,
-        files={"image": ("tree.png", png_bytes(), "image/png")},
-        data={"text": "树"},
-    )
-    assert response.status_code == 201
-    image_url = response.json()["image_url"]
-    assert image_url
-
-    image = await http.get(image_url, headers=headers)
-    assert image.status_code == 200
 
     response = await http.post(
         "/api/v1/conversations",
@@ -1181,7 +1264,8 @@ async def test_p0_end_to_end_journey(talk_env) -> None:
         "client_message_id": "journey-1",
         "text": "I like this tree.",
     }
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json=message_payload,
@@ -1190,7 +1274,8 @@ async def test_p0_end_to_end_journey(talk_env) -> None:
     first_turn = response.json()
     assert first_turn["assistant_message"]["audio"]["status"] == "ready"
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json=message_payload,
@@ -1241,7 +1326,8 @@ async def test_talk_logs_do_not_contain_message_text(talk_env, caplog) -> None:
     conversation_id = await create_conversation(http, headers, word_id)
     text = "A very private sentence about a tree."
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "logs-1", "text": text},
@@ -1296,13 +1382,15 @@ async def test_talk_persists_and_deduplicates_memories(talk_env) -> None:
         )
     ]
 
-    first = await http.post(
+    first = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "memory-1", "text": "I grow mint on my balcony."},
     )
     assert first.status_code == 200, first.text
-    second = await http.post(
+    second = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "memory-2", "text": "I water it every morning."},
@@ -1339,7 +1427,8 @@ async def test_memory_context_crosses_conversations_and_accounts(talk_env) -> No
     ]
 
     first_id = await create_conversation(http, headers, word_id)
-    first = await http.post(
+    first = await post_turn(
+        http,
         f"/api/v1/conversations/{first_id}/messages",
         headers=headers,
         json={"client_message_id": "recall-1", "text": "I keep herbs."},
@@ -1347,7 +1436,8 @@ async def test_memory_context_crosses_conversations_and_accounts(talk_env) -> No
     assert first.status_code == 200, first.text
 
     second_id = await create_conversation(http, headers, word_id)
-    second = await http.post(
+    second = await post_turn(
+        http,
         f"/api/v1/conversations/{second_id}/messages",
         headers=headers,
         json={"client_message_id": "recall-2", "text": "What should I notice about this tree?"},
@@ -1359,7 +1449,8 @@ async def test_memory_context_crosses_conversations_and_accounts(talk_env) -> No
     other_headers = bearer(other["session_token"])
     _, _, other_word_id = await create_word(http, sender, "memory-other@example.com")
     other_id = await create_conversation(http, other_headers, other_word_id)
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{other_id}/messages",
         headers=other_headers,
         json={"client_message_id": "recall-other", "text": "I like this tree."},
@@ -1385,7 +1476,8 @@ async def test_deleted_memory_is_excluded_from_context(talk_env) -> None:
     ]
 
     conversation_id = await create_conversation(http, headers, word_id)
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "deleted-memory-1", "text": "I keep herbs."},
@@ -1404,7 +1496,8 @@ async def test_deleted_memory_is_excluded_from_context(talk_env) -> None:
         await session.commit()
 
     next_id = await create_conversation(http, headers, word_id)
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{next_id}/messages",
         headers=headers,
         json={"client_message_id": "deleted-memory-2", "text": "What next?"},
@@ -1438,7 +1531,8 @@ async def test_help_uses_memory_context(tmp_path) -> None:
             )
         ]
         conversation_id = await create_conversation(http, headers, word_id)
-        response = await http.post(
+        response = await post_turn(
+            http,
             f"/api/v1/conversations/{conversation_id}/messages",
             headers=headers,
             json={"client_message_id": "help-memory-1", "text": "I grow mint."},
@@ -1471,7 +1565,8 @@ async def test_expired_memory_is_excluded_from_context(talk_env) -> None:
     ]
 
     conversation_id = await create_conversation(http, headers, word_id)
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "expired-memory-1", "text": "I visit a lake."},
@@ -1490,7 +1585,8 @@ async def test_expired_memory_is_excluded_from_context(talk_env) -> None:
         await session.commit()
 
     next_id = await create_conversation(http, headers, word_id)
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{next_id}/messages",
         headers=headers,
         json={"client_message_id": "expired-memory-2", "text": "What next?"},
@@ -1512,7 +1608,8 @@ async def test_grammar_annotation_is_persisted(talk_env) -> None:
         )
     ]
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "grammar-1", "text": "I pour water."},
@@ -1599,14 +1696,16 @@ async def test_recurring_errors_are_profiled_and_injected(talk_env) -> None:
         )
     ]
 
-    first = await http.post(
+    first = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "error-profile-1", "text": "She go to school."},
     )
     assert first.status_code == 200, first.text
 
-    second = await http.post(
+    second = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "error-profile-2", "text": "She go home."},
@@ -1643,7 +1742,8 @@ async def test_expression_annotation_can_include_ipa(talk_env) -> None:
         )
     ]
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "expression-ipa-1", "text": "Open the window."},
@@ -1707,7 +1807,8 @@ async def test_experience_extraction_and_history(talk_env) -> None:
     _, headers, word_id = await create_word(http, sender, "experience@example.com")
     conversation_id = await create_conversation(http, headers, word_id)
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "experience-1", "text": "I saw a tree today."},
@@ -1742,7 +1843,8 @@ async def test_experience_extraction_and_history(talk_env) -> None:
     assert any(source["source_type"] == "word" for source in detail["sources"])
     assert any(source["source_type"] == "expression" for source in detail["sources"])
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={
@@ -1782,7 +1884,8 @@ async def test_experience_rejects_invalid_evidence(talk_env) -> None:
     http, sender, sessions, _, _, _ = talk_env
     _, headers, word_id = await create_word(http, sender, "experience-invalid@example.com")
     conversation_id = await create_conversation(http, headers, word_id)
-    await http.post(
+    await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "invalid-1", "text": "I saw a tree today."},
@@ -1805,7 +1908,8 @@ async def test_experience_job_retries_then_fails(talk_env) -> None:
     http, sender, sessions, _, _, _ = talk_env
     _, headers, word_id = await create_word(http, sender, "experience-retry@example.com")
     conversation_id = await create_conversation(http, headers, word_id)
-    await http.post(
+    await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "retry-1", "text": "I saw a tree today."},
@@ -1903,7 +2007,8 @@ async def test_talk_and_help_receive_relevant_experience_context(tmp_path) -> No
             )
             await session.commit()
 
-        response = await http.post(
+        response = await post_turn(
+            http,
             f"/api/v1/conversations/{conversation_id}/messages",
             headers=headers,
             json={"client_message_id": "experience-context-1", "text": "I saw a tree."},
@@ -1934,7 +2039,8 @@ async def test_experience_context_failure_does_not_block_talk(talk_env, monkeypa
         raise RuntimeError("context unavailable")
 
     monkeypatch.setattr("learner.context.get_experience_context", fail)
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "experience-fail-1", "text": "I saw a tree."},
@@ -1959,7 +2065,8 @@ async def test_replacing_memory_supersedes_the_old_fact(talk_env) -> None:
             confidence=0.9,
         )
     ]
-    first = await http.post(
+    first = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "supersede-1", "text": "I love coffee."},
@@ -1975,7 +2082,8 @@ async def test_replacing_memory_supersedes_the_old_fact(talk_env) -> None:
             replaces_text="The learner loves coffee.",
         )
     ]
-    second = await http.post(
+    second = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "supersede-2", "text": "I stopped drinking coffee."},
@@ -2001,7 +2109,8 @@ async def test_replacing_memory_supersedes_the_old_fact(talk_env) -> None:
     assert superseded[0].superseded_by == active[0].id
     assert superseded[0].valid_until is not None
 
-    third = await http.post(
+    third = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "supersede-3", "text": "What should I drink?"},
@@ -2029,7 +2138,8 @@ async def test_conflicting_memory_is_not_injected(talk_env) -> None:
             relation="contradicts",
         )
     ]
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "conflict-1", "text": "Maybe I am a night owl."},
@@ -2046,7 +2156,8 @@ async def test_conflicting_memory_is_not_injected(talk_env) -> None:
     assert row is not None
     assert row.status == "conflicted"
 
-    next_response = await http.post(
+    next_response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "conflict-2", "text": "Tell me about mornings."},
@@ -2067,7 +2178,8 @@ async def test_boundary_filters_related_learner_context(talk_env) -> None:
     agent.response.memories = [
         MemoryCandidate(kind="preference", text="The learner loves coffee.", confidence=0.9)
     ]
-    first = await http.post(
+    first = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "boundary-1", "text": "I love coffee."},
@@ -2082,7 +2194,8 @@ async def test_boundary_filters_related_learner_context(talk_env) -> None:
             importance=1.0,
         )
     ]
-    second = await http.post(
+    second = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "boundary-2", "text": "Don't mention coffee again."},
@@ -2098,7 +2211,8 @@ async def test_boundary_filters_related_learner_context(talk_env) -> None:
         )
     assert boundary is not None
 
-    third = await http.post(
+    third = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "boundary-3", "text": "What should I drink?"},
@@ -2122,7 +2236,8 @@ async def test_auto_extract_off_skips_new_memories_but_keeps_corrections(talk_en
     agent.response.memories = [
         MemoryCandidate(kind="preference", text="The learner loves jazz.", confidence=0.9)
     ]
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "auto-off-1", "text": "I am grow mint."},
@@ -2144,16 +2259,18 @@ async def test_talk_context_includes_word_encounters(talk_env) -> None:
     headers = bearer(verified["session_token"])
 
     for index in range(2):
-        discovered = await http.post(
+        discovered = await post_discovery(
+            http,
             "/api/v1/discoveries",
             headers=headers,
             data={"text": "树", "context": f"garden {index}"},
         )
-        assert discovered.status_code == 201, discovered.text
+        assert discovered.status_code == 200, discovered.text
     word_id = discovered.json()["word_id"]
 
     conversation_id = await create_conversation(http, headers, word_id)
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "word-memory-1", "text": "Look at this tree."},
