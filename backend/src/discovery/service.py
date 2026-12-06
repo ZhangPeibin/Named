@@ -37,7 +37,7 @@ from discovery.word_lookup_agent import AgentFailed as WordLookupFailed
 from discovery.word_lookup_agent import WordLookupAgent
 from errors import ApiError
 from media import MediaStore
-from memory.service import record_memories
+from memory.layer import SignalMemoryWrite, get_memory_layer
 from models import (
     Conversation,
     Discovery,
@@ -49,7 +49,6 @@ from models import (
     WordContent,
     WordProgress,
 )
-from talk.schemas import MemoryCandidate
 from tts.schemas import SpeechAudioOut
 from tts.service import WordAudioService
 
@@ -72,6 +71,29 @@ async def _native_language(session: AsyncSession, account_id: str) -> str:
     if profile is None:
         raise ApiError("Soul not found.", status_code=404, code="soul_not_found")
     return profile.native_language
+
+
+async def _record_word_memory(
+    session: AsyncSession,
+    account_id: str,
+    word: Word,
+    discovery_id: str,
+) -> None:
+    try:
+        await get_memory_layer().write_memory(
+            session,
+            account_id,
+            SignalMemoryWrite(
+                kind="word",
+                text=word.label_en,
+                confidence=0.9,
+                importance=0.6,
+            ),
+            source_type="discovery",
+            source_id=discovery_id,
+        )
+    except Exception:
+        logger.warning("Word memory update failed")
 
 
 async def _get_discovery(session: AsyncSession, account_id: str, discovery_id: str) -> Discovery:
@@ -441,23 +463,7 @@ async def _cached_word_discovery(
     )
     session.add(discovery)
     await session.flush()
-    try:
-        await record_memories(
-            session,
-            account_id,
-            [
-                MemoryCandidate(
-                    kind="word",
-                    text=word.label_en,
-                    confidence=0.9,
-                    importance=0.6,
-                )
-            ],
-            source_type="discovery",
-            source_id=discovery.id,
-        )
-    except Exception:
-        logger.warning("Word memory update failed")
+    await _record_word_memory(session, account_id, word, discovery.id)
     await session.commit()
     logger.info("discovery cache hit word=%s native_language=%s", word.label_en, native_language)
     return await _discovery_out(session, discovery, settings, audio_service, cached_audio_only=True)
@@ -561,23 +567,7 @@ async def create_discovery(
             confirmed_label=output.focus.label_en,
         )
         discovery.word_id = word.id
-        try:
-            await record_memories(
-                session,
-                account_id,
-                [
-                    MemoryCandidate(
-                        kind="word",
-                        text=word.label_en,
-                        confidence=0.9,
-                        importance=0.6,
-                    )
-                ],
-                source_type="discovery",
-                source_id=discovery.id,
-            )
-        except Exception:
-            logger.warning("Word memory update failed")
+        await _record_word_memory(session, account_id, word, discovery.id)
     await session.commit()
     return await _discovery_out(session, discovery, settings, audio_service)
 

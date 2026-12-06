@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from clock import utcnow
 from errors import ApiError
-from memory.facts import delete_about_item, resolve_about_item, update_about_item
+from memory.layer import AboutMemoryWrite, get_memory_layer
 from memory.service import bump_context_version
 from models import MemoryItem, SoulProfile
 from soul.schemas import InitialSoul, SoulItemCreate, SoulItemUpdate, SoulUpdate
@@ -53,11 +53,10 @@ async def bind_initial_soul(
     for raw_interest in initial_soul.interests:
         interest = raw_interest.strip()
         if interest:
-            await resolve_about_item(
+            await get_memory_layer().write_memory(
                 session,
                 account_id,
-                kind="interest",
-                text=interest,
+                AboutMemoryWrite(kind="interest", text=interest),
                 source_type="onboarding",
                 source_id="onboarding",
             )
@@ -99,31 +98,18 @@ async def create_item(
     payload: SoulItemCreate,
 ) -> MemoryItem:
     await get_profile(session, account_id)
-    item = await resolve_about_item(
+    result = await get_memory_layer().write_memory(
         session,
         account_id,
-        kind=payload.kind,
-        text=payload.text,
+        AboutMemoryWrite(kind=payload.kind, text=payload.text),
         source_type="user_edit",
         source_id="user_edit",
     )
-    await bump_context_version(session, account_id)
     await session.commit()
-    await session.refresh(item)
-    return item
-
-
-async def _get_item(session: AsyncSession, account_id: str, item_id: str) -> MemoryItem:
-    item = await session.scalar(
-        select(MemoryItem).where(
-            MemoryItem.id == item_id,
-            MemoryItem.account_id == account_id,
-            MemoryItem.scope == "about",
-            MemoryItem.deleted_at.is_(None),
-        )
-    )
+    item = await session.get(MemoryItem, result.memory_id)
     if item is None:
         raise ApiError("Soul item not found.", status_code=404, code="soul_item_not_found")
+    await session.refresh(item)
     return item
 
 
@@ -133,29 +119,34 @@ async def update_item(
     item_id: str,
     payload: SoulItemUpdate,
 ) -> MemoryItem:
-    item = await _get_item(session, account_id, item_id)
     fields = payload.model_fields_set
-    kind = item.kind
-    text = item.text
-
-    if "kind" in fields:
-        if payload.kind is None:
-            raise ApiError("kind is required.", code="kind_required")
-        kind = payload.kind
-    if "text" in fields:
-        if payload.text is None:
-            raise ApiError("text is required.", code="text_required")
-        text = payload.text
-
-    item = await update_about_item(session, item, kind=kind, text=text)
-    await bump_context_version(session, account_id)
+    kind = payload.kind if "kind" in fields else None
+    text = payload.text if "text" in fields else None
+    if "kind" in fields and kind is None:
+        raise ApiError("kind is required.", code="kind_required")
+    if "text" in fields and text is None:
+        raise ApiError("text is required.", code="text_required")
+    await get_memory_layer().write_memory(
+        session,
+        account_id,
+        AboutMemoryWrite(action="update", item_id=item_id, kind=kind, text=text),
+        source_type="user_edit",
+        source_id="user_edit",
+    )
     await session.commit()
+    item = await session.get(MemoryItem, item_id)
+    if item is None:
+        raise ApiError("Soul item not found.", status_code=404, code="soul_item_not_found")
     await session.refresh(item)
     return item
 
 
 async def delete_item(session: AsyncSession, account_id: str, item_id: str) -> None:
-    item = await _get_item(session, account_id, item_id)
-    await delete_about_item(session, item)
-    await bump_context_version(session, account_id)
+    await get_memory_layer().write_memory(
+        session,
+        account_id,
+        AboutMemoryWrite(action="delete", item_id=item_id),
+        source_type="user_edit",
+        source_id="user_edit",
+    )
     await session.commit()

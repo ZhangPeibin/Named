@@ -22,9 +22,8 @@ from daily.schemas import (
 from daily.translation_agent import DailyTranslationAgent, TranslationFailed
 from errors import ApiError
 from learner.context import build_learner_context
-from memory.service import record_memories
+from memory.layer import SignalMemoryWrite, get_memory_layer
 from models import DailyReading, Discovery, MemoryItem, SoulProfile, Word
-from talk.schemas import MemoryCandidate
 from tts.timed_provider import TimedSpeechError, TimedSpeechNotConfigured
 from tts.timed_service import TimedSpeechService
 
@@ -502,23 +501,35 @@ async def complete_daily_read(
         reading.completed_at = utcnow()
         reading.completed_duration_seconds = duration_seconds
         session.add(reading)
-        candidates: list[MemoryCandidate] = []
+        candidates: list[SignalMemoryWrite] = []
         if reading.theme:
             candidates.append(
-                MemoryCandidate(kind="topic", text=reading.theme, confidence=0.7, importance=0.6)
+                SignalMemoryWrite(
+                    kind="topic",
+                    text=reading.theme,
+                    confidence=0.7,
+                    importance=0.6,
+                )
             )
         candidates.extend(
-            MemoryCandidate(kind="word", text=word, confidence=0.8, importance=0.5)
+            SignalMemoryWrite(
+                kind="word",
+                text=word,
+                confidence=0.8,
+                importance=0.5,
+            )
             for word in reading.target_words_json or []
         )
         try:
-            await record_memories(
-                session,
-                account_id,
-                candidates,
-                source_type="daily_read",
-                source_id=reading.id,
-            )
+            layer = get_memory_layer()
+            for candidate in candidates:
+                await layer.write_memory(
+                    session,
+                    account_id,
+                    candidate,
+                    source_type="daily_read",
+                    source_id=reading.id,
+                )
         except Exception:
             logger.warning("Daily reading memory update failed")
         await session.commit()
