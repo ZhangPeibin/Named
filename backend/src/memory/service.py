@@ -5,7 +5,7 @@ import math
 import re
 from datetime import datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from clock import utcnow
@@ -31,7 +31,6 @@ HALF_LIFE_DAYS = {
     "topic": 21.0,
 }
 MAX_MEMORY_RESULTS = 8
-MAX_MEMORY_CONTEXT_CHARS = 1800
 MAX_CANDIDATE_ROWS = 200
 
 BOUNDARY_KINDS = frozenset({"do_not_mention", "do_not_remember"})
@@ -398,50 +397,6 @@ def rank_memories(
         ),
         reverse=True,
     )
-
-
-async def get_memory_context(
-    session: AsyncSession,
-    account_id: str,
-    *,
-    focus_context: str,
-    user_text: str,
-    now: datetime | None = None,
-) -> str:
-    current_time = now or utcnow()
-    memories = list(
-        await session.scalars(
-            select(MemoryItem)
-            .where(
-                MemoryItem.account_id == account_id,
-                MemoryItem.deleted_at.is_(None),
-                MemoryItem.status == "active",
-                MemoryItem.scope == "learned",
-                MemoryItem.kind.not_in(BOUNDARY_KINDS),
-                or_(
-                    MemoryItem.expires_at.is_(None),
-                    MemoryItem.expires_at > current_time,
-                ),
-            )
-            .order_by(MemoryItem.last_seen_at.desc())
-            .limit(MAX_CANDIDATE_ROWS)
-        )
-    )
-    if not memories:
-        return ""
-
-    ranked = rank_memories(
-        memories,
-        focus_context=focus_context,
-        user_text=user_text,
-        now=current_time,
-    )[:MAX_MEMORY_RESULTS]
-    for memory in ranked:
-        memory.last_used_at = current_time
-
-    lines = [f"- {memory.kind}: {memory.text}" for memory in ranked]
-    context = "\n".join(lines)
-    return context[:MAX_MEMORY_CONTEXT_CHARS]
 
 
 async def get_boundary_terms(session: AsyncSession, account_id: str) -> list[str]:

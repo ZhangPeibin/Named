@@ -3,30 +3,28 @@ from __future__ import annotations
 import re
 from datetime import datetime
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agents.cache import content_cache, make_cache_key, normalize_input
 from clock import utcnow
 from config import Settings
 from experience.context import get_experience_context
-from memory.facts import (
+from memory.layer import (
+    ABOUT_HEADER,
+    CURRENT_FACTS_HEADER,
+    HISTORY_HEADER,
+    LEARNED_HEADER,
     format_current_fact,
     format_history_fact,
-    get_current_facts,
-    get_relevant_history,
+    get_memory_layer,
 )
-from memory.service import get_boundary_terms, get_memory_context, get_word_memory_context
-from models import MemoryItem, SoulProfile
+from memory.service import get_boundary_terms, get_word_memory_context
+from models import SoulProfile
 from talk.errors import get_error_profile_context
 
 MAX_LEARNER_CONTEXT_CHARS = 1800
 
-_ABOUT_HEADER = "About the learner:"
-_CURRENT_FACTS_HEADER = "Current facts:"
-_HISTORY_HEADER = "Relevant history:"
 _WORDS_HEADER = "Word encounters:"
-_LEARNED_HEADER = "Learned patterns and memories:"
 _ERRORS_HEADER = "Recurring errors:"
 _EXPERIENCES_HEADER = "Relevant experiences:"
 
@@ -103,7 +101,7 @@ def _render_sections(sections: list[tuple[str, list[str]]], budget: int) -> str:
     return "\n".join(rendered)
 
 
-async def _about_lines(session: AsyncSession, account_id: str) -> list[str]:
+async def _profile_lines(session: AsyncSession, account_id: str) -> list[str]:
     profile = await session.get(SoulProfile, account_id)
     if profile is None:
         return []
@@ -112,18 +110,6 @@ async def _about_lines(session: AsyncSession, account_id: str) -> list[str]:
         lines.append(f"- profile: age {profile.age} (learner-provided; do not infer)")
     if profile.gender is not None:
         lines.append(f"- profile: gender {profile.gender} (learner-provided; do not infer)")
-    items = await session.scalars(
-        select(MemoryItem)
-        .where(
-            MemoryItem.account_id == account_id,
-            MemoryItem.scope == "about",
-            MemoryItem.status == "active",
-            MemoryItem.deleted_at.is_(None),
-        )
-        .order_by(MemoryItem.created_at)
-    )
-    for item in items:
-        lines.append(f"- {item.kind}: {item.text} (source: {item.source})")
     return lines
 
 
@@ -156,48 +142,35 @@ async def build_learner_context(
     sections: list[tuple[str, list[str]]] = []
     boundaries = await get_boundary_terms(session, account_id)
 
-    about = await _about_lines(session, account_id) if use_memory else []
+    bundle = await get_memory_layer().provide_memories(
+        session,
+        account_id,
+        focus_context=focus_context,
+        user_text=user_text,
+        use_memory=use_memory,
+        now=current_time,
+    )
+
+    about = await _profile_lines(session, account_id)
+    about.extend(f"- {item.kind}: {item.text} (source: {item.source})" for item in bundle.about)
     about = _apply_boundaries(about, boundaries)
-    sections.append((_ABOUT_HEADER, _dedupe_lines(about, seen)))
+    sections.append((ABOUT_HEADER, _dedupe_lines(about, seen)))
 
-    current_rows = (
-        await get_current_facts(session, account_id, now=current_time) if use_memory else []
-    )
-    current_facts = [format_current_fact(row) for row in current_rows]
+    current_facts = [format_current_fact(row) for row in bundle.current_facts]
     current_facts = _apply_boundaries(current_facts, boundaries)
-    sections.append((_CURRENT_FACTS_HEADER, _dedupe_lines(current_facts, seen)))
+    sections.append((CURRENT_FACTS_HEADER, _dedupe_lines(current_facts, seen)))
 
-    history = (
-        [
-            format_history_fact(row)
-            for row in await get_relevant_history(
-                session,
-                account_id,
-                query=f"{focus_context} {user_text}",
-                now=current_time,
-            )
-        ]
-        if use_memory
-        else []
-    )
+    history = [format_history_fact(row) for row in bundle.history]
     history = _apply_boundaries(history, boundaries)
-    sections.append((_HISTORY_HEADER, _dedupe_lines(history, seen)))
+    sections.append((HISTORY_HEADER, _dedupe_lines(history, seen)))
 
     words = _split_lines(await get_word_memory_context(session, account_id, now=current_time))
     words = _apply_boundaries(words, boundaries)
     sections.append((_WORDS_HEADER, _dedupe_lines(words, seen)))
 
-    learned = _split_lines(
-        await get_memory_context(
-            session,
-            account_id,
-            focus_context=focus_context,
-            user_text=user_text,
-            now=current_time,
-        )
-    )
+    learned = [f"- {item.kind}: {item.text}" for item in bundle.learned]
     learned = _apply_boundaries(learned, boundaries)
-    sections.append((_LEARNED_HEADER, _dedupe_lines(learned, seen)))
+    sections.append((LEARNED_HEADER, _dedupe_lines(learned, seen)))
 
     errors = _split_lines(await get_error_profile_context(session, account_id, now=current_time))
     errors = _apply_boundaries(errors, boundaries)

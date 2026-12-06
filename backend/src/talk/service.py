@@ -18,7 +18,8 @@ from discovery.schemas import WordPayload
 from errors import ApiError
 from experience.service import enqueue_experience_job
 from learner.context import build_learner_context
-from memory.service import correction_candidates, record_memories
+from memory.layer import SignalMemoryWrite, get_memory_layer
+from memory.service import correction_candidates
 from models import (
     Conversation,
     ConversationMessage,
@@ -765,13 +766,22 @@ async def _complete_turn(
         async with session.begin_nested():
             profile = await session.get(SoulProfile, account_id)
             extracted = list(response.memories) if profile is None or profile.auto_extract else []
-            await record_memories(
-                session,
-                account_id,
-                [*extracted, *correction_candidates(response.corrections)],
-                source_type="conversation_message",
-                source_id=user_message.id,
-            )
+            layer = get_memory_layer()
+            for candidate in [*extracted, *correction_candidates(response.corrections)]:
+                await layer.write_memory(
+                    session,
+                    account_id,
+                    SignalMemoryWrite(
+                        kind=candidate.kind,
+                        text=candidate.text,
+                        confidence=candidate.confidence,
+                        importance=candidate.importance,
+                        relation=candidate.relation,
+                        replaces_text=candidate.replaces_text,
+                    ),
+                    source_type="conversation_message",
+                    source_id=user_message.id,
+                )
     except Exception:
         logger.warning("Companion memory update failed")
 

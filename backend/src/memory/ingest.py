@@ -10,7 +10,8 @@ from clock import utcnow
 from config import get_settings
 from database import SessionFactory
 from memory.agent import FactExtractor, get_fact_extractor
-from memory.facts import FactRejected, FactResolution, resolve_fact
+from memory.facts import FactRejected
+from memory.layer import FactMemoryWrite, MemoryWriteResult, get_memory_layer
 from models import SoulProfile
 
 logger = logging.getLogger("named.memory")
@@ -25,7 +26,7 @@ async def extract_and_record_turn(
     now: datetime | None = None,
     session_factory: async_sessionmaker[AsyncSession] = SessionFactory,
     extractor: FactExtractor | None = None,
-) -> list[FactResolution]:
+) -> list[MemoryWriteResult]:
     settings = get_settings()
     if not settings.memory_timeline_enabled:
         return []
@@ -49,16 +50,17 @@ async def extract_and_record_turn(
             logger.warning("Memory extraction failed error=%s", type(exc).__name__)
             return []
 
-        results: list[FactResolution] = []
+        results: list[MemoryWriteResult] = []
+        layer = get_memory_layer()
         for candidate in output.facts:
             try:
-                result = await resolve_fact(
+                result = await layer.write_memory(
                     session,
                     account_id,
-                    candidate,
-                    user_text=user_text,
+                    FactMemoryWrite(candidate=candidate),
                     source_type=source_type,
                     source_id=source_id,
+                    user_text=user_text,
                     now=now,
                 )
             except FactRejected as exc:
@@ -89,21 +91,22 @@ async def record_facts(
     source_type: str,
     source_id: str,
     now: datetime | None = None,
-) -> list[FactResolution]:
+) -> list[MemoryWriteResult]:
     """Record already-extracted facts. Useful for tests and non-Talk surfaces."""
     from memory.facts import FactCandidate
 
-    results: list[FactResolution] = []
+    layer = get_memory_layer()
+    results: list[MemoryWriteResult] = []
     for raw in facts:
         candidate = FactCandidate.model_validate(raw)
         results.append(
-            await resolve_fact(
+            await layer.write_memory(
                 session,
                 account_id,
-                candidate,
-                user_text=user_text,
+                FactMemoryWrite(candidate=candidate),
                 source_type=source_type,
                 source_id=source_id,
+                user_text=user_text,
                 now=now,
             )
         )

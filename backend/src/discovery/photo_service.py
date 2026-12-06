@@ -24,9 +24,8 @@ from discovery.service import (
 )
 from errors import ApiError
 from media import MediaStore
-from memory.service import record_memories
+from memory.layer import SignalMemoryWrite, get_memory_layer
 from models import Discovery, PhotoScan
-from talk.schemas import MemoryCandidate
 from tts.service import WordAudioService
 
 logger = logging.getLogger(__name__)
@@ -240,17 +239,15 @@ async def add_photo_objects(
         session.add(discovery)
         await session.flush()
         try:
-            await record_memories(
+            await get_memory_layer().write_memory(
                 session,
                 account_id,
-                [
-                    MemoryCandidate(
-                        kind="word",
-                        text=word.label_en,
-                        confidence=0.9,
-                        importance=0.6,
-                    )
-                ],
+                SignalMemoryWrite(
+                    kind="word",
+                    text=word.label_en,
+                    confidence=0.9,
+                    importance=0.6,
+                ),
                 source_type="discovery",
                 source_id=discovery.id,
             )
