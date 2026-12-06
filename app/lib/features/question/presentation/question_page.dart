@@ -123,36 +123,26 @@ class _QuestionPageState extends ConsumerState<QuestionPage> {
     _scrollToBottom(jump: true);
     try {
       QuestionThread? thread;
-      try {
-        await for (final event
-            in ref
-                .read(questionRepositoryProvider)
-                .streamAsk(text, context: _context)) {
-          if (!mounted) {
-            return;
-          }
-          if (event.type == 'delta') {
-            final delta = event.text ?? '';
-            if (delta.isNotEmpty) {
-              setState(() => _streamingAnswer += delta);
-              _scrollToBottom();
-            }
-          } else if (event.type == 'final' && event.thread != null) {
-            thread = event.thread;
-          } else if (event.type == 'error') {
-            throw ApiException(
-              type: ApiExceptionType.badResponse,
-              message: event.message ?? context.t.ask.error,
-            );
-          }
-        }
-      } on ApiException catch (error) {
-        if (error.statusCode == 404 || error.statusCode == 405) {
-          thread = await ref
+      await for (final event
+          in ref
               .read(questionRepositoryProvider)
-              .ask(text, context: _context);
-        } else {
-          rethrow;
+              .streamAsk(text, context: _context)) {
+        if (!mounted) {
+          return;
+        }
+        if (event.type == 'delta') {
+          final delta = event.text ?? '';
+          if (delta.isNotEmpty) {
+            setState(() => _streamingAnswer += delta);
+            _scrollToBottom();
+          }
+        } else if (event.type == 'final' && event.thread != null) {
+          thread = event.thread;
+        } else if (event.type == 'error') {
+          throw ApiException(
+            type: ApiExceptionType.badResponse,
+            message: event.message ?? context.t.ask.error,
+          );
         }
       }
       if (thread == null) {

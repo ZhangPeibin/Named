@@ -3,7 +3,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
 
-from agents.rollout import require_stream_canary
 from auth.router import CurrentAuthDep, SessionDep, SettingsDep
 from errors import ApiError
 from jobs.queue import enqueue_job
@@ -12,11 +11,9 @@ from sse import encode_sse
 from talk.agent import (
     HelpAgent,
     OpenerAgent,
-    TalkAgent,
     TalkStreamAgent,
     get_help_agent,
     get_opener_agent,
-    get_talk_agent,
     get_talk_stream_agent,
 )
 from talk.schemas import (
@@ -29,7 +26,6 @@ from talk.schemas import (
     MessageAudioPlaylistOut,
     MessageCreate,
     MessageOut,
-    TurnOut,
 )
 from talk.service import (
     create_conversation,
@@ -39,7 +35,6 @@ from talk.service import (
     get_message_audio_playlist,
     help_expression,
     open_conversation,
-    send_message,
     stream_turn,
     update_conversation,
 )
@@ -48,7 +43,6 @@ from tts.schemas import SpeechAudioOut
 
 router = APIRouter(prefix="/conversations", tags=["talk"])
 
-TalkAgentDep = Annotated[TalkAgent, Depends(get_talk_agent)]
 TalkStreamAgentDep = Annotated[TalkStreamAgent, Depends(get_talk_stream_agent)]
 HelpAgentDep = Annotated[HelpAgent, Depends(get_help_agent)]
 OpenerAgentDep = Annotated[OpenerAgent, Depends(get_opener_agent)]
@@ -125,57 +119,6 @@ async def open(
     return message
 
 
-@router.post("/{conversation_id}/messages", response_model=TurnOut)
-async def post_message(
-    conversation_id: str,
-    payload: MessageCreate,
-    current: CurrentAuthDep,
-    session: SessionDep,
-    settings: SettingsDep,
-    agent: TalkAgentDep,
-    speech_service: SpeechAudioServiceDep,
-    _: TalkRateLimitDep,
-) -> TurnOut:
-    turn = await send_message(
-        session,
-        current.account.id,
-        conversation_id,
-        payload,
-        agent,
-        speech_service,
-        settings,
-    )
-    queued = False
-    if settings.memory_timeline_enabled:
-        await enqueue_job(
-            session,
-            "memory.extract",
-            account_id=current.account.id,
-            payload={"text": payload.text, "source_id": turn.user_message.id},
-            idempotency_key=f"memory:{turn.user_message.id}",
-        )
-        queued = True
-    if (
-        settings.talk_async_audio_enabled
-        and turn.assistant_message.audio is not None
-        and turn.assistant_message.audio.status == "pending"
-    ):
-        await enqueue_job(
-            session,
-            "tts.synthesize",
-            account_id=current.account.id,
-            payload={
-                "message_id": turn.assistant_message.id,
-                "text": turn.assistant_message.text,
-            },
-            idempotency_key=f"tts:{turn.assistant_message.id}",
-        )
-        queued = True
-    if queued:
-        await session.commit()
-    return turn
-
-
 @router.post("/{conversation_id}/messages/stream")
 async def post_message_stream(
     conversation_id: str,
@@ -187,8 +130,6 @@ async def post_message_stream(
     speech_service: SpeechAudioServiceDep,
     _: TalkRateLimitDep,
 ) -> StreamingResponse:
-    require_stream_canary("talk.stream", current.account.id, settings)
-
     async def events():
         try:
             async for event, data in stream_turn(

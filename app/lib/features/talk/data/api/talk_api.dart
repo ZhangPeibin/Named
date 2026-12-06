@@ -25,12 +25,6 @@ abstract class TalkApi {
     required bool useMemory,
   });
 
-  Future<TurnDto> sendMessage({
-    required String conversationId,
-    required String text,
-    required String clientMessageId,
-  });
-
   Stream<TalkStreamEvent> streamMessage({
     required String conversationId,
     required String text,
@@ -242,44 +236,6 @@ class RemoteTalkApi implements TalkApi {
     }
   }
 
-  @override
-  Future<TurnDto> sendMessage({
-    required String conversationId,
-    required String text,
-    required String clientMessageId,
-  }) async {
-    try {
-      final response = await _dio.post<Map<String, dynamic>>(
-        '/api/v1/conversations/$conversationId/messages',
-        data: {
-          'client_message_id': clientMessageId,
-          'text': text,
-          'source': 'text',
-        },
-        options: Options(receiveTimeout: const Duration(seconds: 45)),
-      );
-      final data = response.data;
-      if (data == null) {
-        throw const ApiException(
-          type: ApiExceptionType.badResponse,
-          message: 'Talk response was empty',
-        );
-      }
-      return TurnDto.fromJson(data);
-    } on DioException catch (error) {
-      final apiException = error.error;
-      if (apiException is ApiException) {
-        throw apiException;
-      }
-      throw ApiException.fromDioException(error);
-    } on FormatException catch (error) {
-      throw ApiException(
-        type: ApiExceptionType.badResponse,
-        message: error.message,
-      );
-    }
-  }
-
   Future<ConversationDto> _guard(
     Future<Response<Map<String, dynamic>>> Function() request,
   ) async {
@@ -369,7 +325,7 @@ class MockTalkApi implements TalkApi {
     required String text,
     required String clientMessageId,
   }) async* {
-    final turn = await sendMessage(
+    final turn = await _mockTurn(
       conversationId: conversationId,
       text: text,
       clientMessageId: clientMessageId,
@@ -378,8 +334,7 @@ class MockTalkApi implements TalkApi {
     yield const TalkStreamEvent(type: 'done');
   }
 
-  @override
-  Future<TurnDto> sendMessage({
+  Future<TurnDto> _mockTurn({
     required String conversationId,
     required String text,
     required String clientMessageId,

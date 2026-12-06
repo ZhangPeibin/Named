@@ -4,21 +4,7 @@ from typing import Protocol
 
 from agents import AgentFailed as AgentFailed
 from agents import AgentRuntime, AgentSpec, get_agent_runtime, register
-from ai import AINotConfigured
 from daily.schemas import DailyReadAgentOutput
-from errors import ApiError
-
-
-class DailyReadAgent(Protocol):
-    async def write(
-        self,
-        *,
-        target_words: list[str],
-        native_language: str,
-        theme: str,
-        learner_context: str,
-    ) -> DailyReadAgentOutput: ...
-
 
 SYSTEM_PROMPT = """
 You write a short daily reading for the companion's learner in Named.
@@ -88,29 +74,6 @@ def _daily_prompt(
     )
 
 
-class PydanticAIDailyReadAgent:
-    def __init__(self, runtime: AgentRuntime) -> None:
-        self._runtime = runtime
-
-    async def write(
-        self,
-        *,
-        target_words: list[str],
-        native_language: str,
-        theme: str,
-        learner_context: str,
-    ) -> DailyReadAgentOutput:
-        return await self._runtime.run(
-            SPEC,
-            _daily_prompt(
-                target_words=target_words,
-                native_language=native_language,
-                theme=theme,
-                learner_context=learner_context,
-            ),
-        )
-
-
 class PydanticAIDailyStreamAgent:
     def __init__(self, runtime: AgentRuntime) -> None:
         self._runtime = runtime
@@ -143,18 +106,6 @@ class PydanticAIDailyStreamAgent:
                 await emit(delta)
 
         return await self._runtime.stream_partial(SPEC, prompt, on_partial=on_partial)
-
-
-@lru_cache
-def get_daily_read_agent() -> DailyReadAgent:
-    try:
-        return PydanticAIDailyReadAgent(get_agent_runtime())
-    except AINotConfigured as exc:
-        raise ApiError(
-            "AI provider is not configured.",
-            status_code=503,
-            code="ai_not_configured",
-        ) from exc
 
 
 @lru_cache

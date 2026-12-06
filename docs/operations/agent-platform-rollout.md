@@ -15,20 +15,19 @@ This runbook covers the agent platform changes:
 
 | Flag | Default | Effect |
 | --- | --- | --- |
-| `AGENT_STREAM_CANARY_PERCENT` | `100` | Percent of accounts allowed to use new streaming endpoints |
 | `MEMORY_TIMELINE_ENABLED` | `false` | Extracts and writes temporal learner facts |
 | `TALK_ASYNC_AUDIO_ENABLED` | `false` | Returns Talk text before TTS, then synthesizes in the background |
 | `AGENT_JOBS_WORKER_ENABLED` | `true` | Runs the durable job worker |
 | `AI_FAST_MODEL` | empty | Fast tier override; empty falls back to `AI_MODEL` |
 | `AI_FALLBACK_MODEL` | empty | Secondary provider model used by `FallbackModel` |
 
-Clients fall back to REST when a streaming endpoint returns `404` or `405`. Check that every changed client has a fallback before lowering the canary.
+Streaming endpoints are always enabled. The app no longer has REST fallbacks.
 
-## Canary steps
+## Deployment steps
 
-1. Deploy the backend with `AGENT_STREAM_CANARY_PERCENT=0`. Migrations apply, workers start, no account uses streaming.
-2. Set `1`, watch one day, then `5`, `25`, `50`, `100`.
-3. Enable `MEMORY_TIMELINE_ENABLED=true` separately at `0 -> 10 -> 50 -> 100` if memory is in scope.
+1. Deploy the backend. Migrations apply and workers start.
+2. Verify `/health/live`, `/health/ready`, `/metrics`, and one streaming endpoint.
+3. Enable `MEMORY_TIMELINE_ENABLED=true` separately if memory is in scope.
 4. Enable `TALK_ASYNC_AUDIO_ENABLED=true` separately after streaming is stable.
 5. Do not enable both memory and async audio in the same step unless the change is small and reversible.
 
@@ -69,12 +68,11 @@ For SSE load, point the load test at a streaming endpoint with an authenticated 
 
 ## Rollback
 
-1. Set `AGENT_STREAM_CANARY_PERCENT=0`. Streaming endpoints return `404 stream_not_enabled`; clients use REST fallbacks.
-2. Set `TALK_ASYNC_AUDIO_ENABLED=false` to restore inline Talk audio.
-3. Set `MEMORY_TIMELINE_ENABLED=false` to stop new fact extraction.
-4. If the job worker is causing pressure, set `AGENT_JOBS_WORKER_ENABLED=false`. Rows remain queued and can be drained later.
-5. Restart the API container or service.
-6. Do not downgrade migrations `0038_temporal_memory`, `0039_agent_jobs`, or `0040_agent_cache` while the new code has written data. Keep the columns and tables; disable writes with flags instead.
+1. Set `TALK_ASYNC_AUDIO_ENABLED=false` to restore inline Talk audio.
+2. Set `MEMORY_TIMELINE_ENABLED=false` to stop new fact extraction.
+3. If the job worker is causing pressure, set `AGENT_JOBS_WORKER_ENABLED=false`. Rows remain queued and can be drained later.
+4. Restart the API container or service.
+5. Do not downgrade migrations `0038_temporal_memory`, `0039_agent_jobs`, or `0040_agent_cache` while the new code has written data. Keep the columns and tables; disable writes with flags instead.
 
 ## Known limits
 

@@ -1,5 +1,6 @@
 import pytest
 import pytest_asyncio
+from streaming import final_response
 from test_discovery import FakeDiscoveryAgent, FakeTTSProvider, request_and_verify
 from test_talk import FakeTalkAgent, talk_client
 
@@ -41,6 +42,21 @@ class FakeQuestionAgent:
         )
 
 
+class FakeQuestionStreamAdapter:
+    def __init__(self, agent: FakeQuestionAgent) -> None:
+        self.agent = agent
+
+    async def ask_stream(self, *, emit, **kwargs):
+        response = await self.agent.ask(**kwargs)
+        await emit(response.answer)
+        return response
+
+
+async def post_question(http, **kwargs):
+    response = await http.post("/api/v1/questions/stream", **kwargs)
+    return final_response(response, {"question_stream_failed": 502})
+
+
 @pytest_asyncio.fixture
 async def question_env(tmp_path):
     async with talk_client(
@@ -51,6 +67,9 @@ async def question_env(tmp_path):
     ) as (http, sender, _):
         agent = FakeQuestionAgent()
         app.dependency_overrides[get_question_agent] = lambda: agent
+        app.dependency_overrides[get_question_stream_agent] = lambda: FakeQuestionStreamAdapter(
+            agent
+        )
         try:
             yield http, sender, agent
         finally:
@@ -67,8 +86,8 @@ async def test_question_thread_context_and_follow_up(question_env) -> None:
     verified = await request_and_verify(http, sender, "question@example.com")
     headers = headers_for(verified)
 
-    response = await http.post(
-        "/api/v1/questions",
+    response = await post_question(
+        http,
         headers=headers,
         json={
             "text": "Why is would used here?",
@@ -79,7 +98,7 @@ async def test_question_thread_context_and_follow_up(question_env) -> None:
             },
         },
     )
-    assert response.status_code == 201, response.text
+    assert response.status_code == 200, response.text
     body = response.json()
     assert body["title"] == "Why is would used here?"
     assert body["context_type"] == "sentence"

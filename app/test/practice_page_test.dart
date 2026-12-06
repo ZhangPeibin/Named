@@ -37,16 +37,11 @@ class _FakePracticeApi implements PracticeApi {
     required String text,
     required List<PracticeTurn> history,
   }) async* {
-    final reply = await this.reply(
-      wordId: wordId,
-      text: text,
-      history: history,
-    );
+    final reply = await _reply(wordId: wordId, text: text, history: history);
     yield PracticeStreamEventDto(type: 'final', reply: reply);
   }
 
-  @override
-  Future<PracticeReplyDto> reply({
+  Future<PracticeReplyDto> _reply({
     required String wordId,
     required String text,
     required List<PracticeTurn> history,

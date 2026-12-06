@@ -14,18 +14,6 @@ class PracticeRepository {
     return (await _api.complete(wordId)).practiceCount;
   }
 
-  Future<PracticeReply> reply({
-    required String wordId,
-    required String text,
-    required List<PracticeTurn> history,
-  }) async {
-    return (await _api.reply(
-      wordId: wordId,
-      text: text,
-      history: history,
-    )).toDomain();
-  }
-
   Stream<PracticeStreamEvent> streamReply({
     required String wordId,
     required String text,

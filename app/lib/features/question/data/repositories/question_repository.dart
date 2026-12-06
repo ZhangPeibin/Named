@@ -6,11 +6,6 @@ class QuestionRepository {
 
   final QuestionApi _api;
 
-  Future<QuestionThread> ask(String text, {QuestionContext? context}) async {
-    final dto = await _api.ask(text, context: context);
-    return dto.toDomain();
-  }
-
   Stream<QuestionStreamEvent> streamAsk(
     String text, {
     QuestionContext? context,

@@ -587,6 +587,45 @@ async def stream_text_discovery(
         raise ApiError("text is required.", code="input_required")
 
     native_language = await _native_language(session, account_id)
+
+    recent = await session.scalar(
+        select(Discovery)
+        .where(
+            Discovery.account_id == account_id,
+            Discovery.input_type == "text",
+            Discovery.input_text == normalized_text,
+            Discovery.context == context,
+            Discovery.deleted_at.is_(None),
+            Discovery.created_at >= utcnow() - timedelta(seconds=60),
+        )
+        .order_by(Discovery.created_at.desc())
+        .limit(1)
+    )
+    if recent is not None:
+        discovery = await _discovery_out(
+            session,
+            recent,
+            settings,
+            audio_service,
+        )
+        yield "final", discovery.model_dump(mode="json")
+        yield "done", {}
+        return
+
+    cached = await _cached_word_discovery(
+        session,
+        account_id,
+        normalized_text,
+        context,
+        None,
+        settings,
+        audio_service,
+    )
+    if cached is not None:
+        yield "final", cached.model_dump(mode="json")
+        yield "done", {}
+        return
+
     yield "meta", {"input_text": normalized_text}
 
     queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()

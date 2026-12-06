@@ -124,10 +124,10 @@ All business routes are under `/api/v1`.
 | --- | --- |
 | Auth | `POST /auth/code`, `POST /auth/verify`, `POST /auth/logout`, `GET /me`, `DELETE /me` |
 | Soul | `GET /soul`, `PATCH /soul`, `POST /soul/items`, `PATCH /soul/items/{id}`, `DELETE /soul/items/{id}` |
-| Discover | `POST /discoveries` (multipart text/image), `POST /discoveries/{id}/focus`, `GET /discoveries/{id}`, `DELETE /discoveries/{id}` |
+| Discover | `POST /discoveries/stream` (text/context), `POST /photo-scans` (image), `POST /discoveries/{id}/focus`, `GET /discoveries/{id}`, `DELETE /discoveries/{id}` |
 | Word | `GET /words`, `GET /words/lookup`, `GET /words/{id}` |
 | Media | `GET /images/{key}`, `GET /audio/{key}` |
-| Talk | `POST /conversations`, `GET /conversations/{id}`, `POST /conversations/{id}/messages`, `POST /conversations/{id}/end`, `POST /conversations/{id}/help` |
+| Talk | `POST /conversations`, `GET /conversations/{id}`, `POST /conversations/{id}/messages/stream`, `POST /conversations/{id}/end`, `POST /conversations/{id}/help` |
 | History | `GET /history`, `GET /experiences/{id}` |
 | Sentence | `POST /sentences/lookup` |
 | Challenge | `GET /challenges`, `POST /challenges`, `GET /challenges/{id}`, `POST /challenges/{id}/end`, `POST /challenges/{id}/items/{item_id}/visited` |

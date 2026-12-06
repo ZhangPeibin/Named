@@ -294,7 +294,6 @@ class _TalkPageState extends ConsumerState<TalkPage> {
       _controller.clear();
     });
     _scrollToBottom();
-    var receivedDelta = false;
 
     try {
       final stream = ref
@@ -315,7 +314,6 @@ class _TalkPageState extends ConsumerState<TalkPage> {
             if (delta.isEmpty) {
               continue;
             }
-            receivedDelta = true;
             setState(() {
               final current = _streamingAssistant;
               if (current != null) {
@@ -393,11 +391,6 @@ class _TalkPageState extends ConsumerState<TalkPage> {
         );
       }
     } on ApiException catch (error) {
-      if (!receivedDelta &&
-          (error.statusCode == 404 || error.statusCode == 405)) {
-        await _sendRest(text, clientMessageId);
-        return;
-      }
       if (mounted) {
         _sentenceAccumulator = null;
         _sentenceQueue.clear();
@@ -443,42 +436,6 @@ class _TalkPageState extends ConsumerState<TalkPage> {
       if (mounted && _sentencePlayingId == clip.id) {
         _sentencePlayingId = null;
         unawaited(_playNextSentence());
-      }
-    }
-  }
-
-  Future<void> _sendRest(String text, String clientMessageId) async {
-    try {
-      final turn = await ref
-          .read(talkRepositoryProvider)
-          .sendMessage(
-            conversationId: widget.conversationId,
-            text: text,
-            clientMessageId: clientMessageId,
-          );
-      if (!mounted) {
-        return;
-      }
-      final assistant = turn.assistantMessage;
-      setState(() {
-        _messages = [..._messages, turn.userMessage, assistant];
-        _pendingMessage = null;
-        _streamingAssistant = null;
-      });
-      _scrollToBottom();
-      _afterAssistantMessage(assistant);
-      if (turn.companionName != null) {
-        ref.invalidate(companionProvider);
-      }
-    } on ApiException catch (error) {
-      if (mounted) {
-        setState(() {
-          _pendingMessage = null;
-          _streamingAssistant = null;
-          _controller.text = text;
-          _controller.selection = TextSelection.collapsed(offset: text.length);
-          _error = error.message;
-        });
       }
     }
   }

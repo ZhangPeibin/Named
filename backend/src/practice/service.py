@@ -6,8 +6,6 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agents.errors import AgentFailed, agent_api_error
-from ai import AINotConfigured
 from clock import utcnow
 from companion.context import format_companion_context
 from companion.service import get_companion
@@ -16,7 +14,7 @@ from discovery.schemas import WordPayload
 from errors import ApiError
 from learner.context import build_learner_context
 from models import Discovery, SoulProfile, Word, WordContent, WordProgress
-from practice.agent import SPEC, PracticeAgent, PracticeStreamAgent
+from practice.agent import PracticeStreamAgent
 from practice.schemas import (
     PracticeCompleteOut,
     PracticeReplyIn,
@@ -190,61 +188,6 @@ async def complete_practice(
         word_id=word_id,
         practice_count=progress.practice_count,
         last_practiced_at=progress.last_practiced_at,
-    )
-
-
-async def practice_reply(
-    session: AsyncSession,
-    account_id: str,
-    word_id: str,
-    payload: PracticeReplyIn,
-    agent: PracticeAgent,
-    settings: Settings,
-) -> PracticeReplyOut:
-    word = await _owned_saved_word(session, account_id, word_id)
-    context = await _saved_context(session, account_id, word_id)
-    native_language = await _native_language(session, account_id)
-    history = [{"role": item.role, "text": item.text} for item in payload.history]
-    companion_context = format_companion_context(await get_companion(session, account_id))
-    learner_context = await build_learner_context(
-        session,
-        account_id,
-        focus_context=f"Word: {word.label_en}",
-        user_text=payload.text,
-        settings=settings,
-    )
-    if learner_context:
-        companion_context = f"{companion_context}\n\nLearner context:\n{learner_context}"
-
-    try:
-        response = await agent.respond(
-            word=word.label_en,
-            context=context,
-            native_language=native_language,
-            companion_context=companion_context,
-            history=history,
-            user_text=payload.text,
-        )
-    except AINotConfigured as exc:
-        raise ApiError(
-            "AI provider is not configured.",
-            status_code=503,
-            code="ai_not_configured",
-        ) from exc
-    except AgentFailed as exc:
-        raise agent_api_error(exc, SPEC) from exc
-
-    native_reply = response.native_reply
-    native_recast = response.native_recast
-    if native_language.lower().startswith("en"):
-        native_reply = None
-        native_recast = None
-
-    return PracticeReplyOut(
-        reply=response.reply,
-        recast=response.recast,
-        native_reply=native_reply,
-        native_recast=native_recast,
     )
 
 

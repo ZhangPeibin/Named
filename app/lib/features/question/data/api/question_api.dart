@@ -7,8 +7,6 @@ import '../../domain/question.dart';
 import '../dto/question_dto.dart';
 
 abstract class QuestionApi {
-  Future<QuestionThreadDto> ask(String text, {QuestionContext? context});
-
   Stream<QuestionStreamEventDto> streamAsk(
     String text, {
     QuestionContext? context,
@@ -33,26 +31,6 @@ class RemoteQuestionApi implements QuestionApi {
   const RemoteQuestionApi(this._dio);
 
   final Dio _dio;
-
-  @override
-  Future<QuestionThreadDto> ask(String text, {QuestionContext? context}) async {
-    try {
-      final response = await _dio.post<Map<String, dynamic>>(
-        '/api/v1/questions',
-        data: {'text': text, if (context != null) 'context': context.toJson()},
-      );
-      final data = response.data;
-      if (data == null) {
-        throw const ApiException(
-          type: ApiExceptionType.badResponse,
-          message: 'Question response was empty',
-        );
-      }
-      return QuestionThreadDto.fromJson(data);
-    } on DioException catch (error) {
-      throw _mapError(error);
-    }
-  }
 
   @override
   Stream<QuestionStreamEventDto> streamAsk(
@@ -217,13 +195,15 @@ class MockQuestionApi implements QuestionApi {
     String text, {
     QuestionContext? context,
   }) async* {
-    final thread = await ask(text, context: context);
+    final thread = await _mockAsk(text, context: context);
     yield QuestionStreamEventDto(type: 'final', thread: thread);
     yield const QuestionStreamEventDto(type: 'done');
   }
 
-  @override
-  Future<QuestionThreadDto> ask(String text, {QuestionContext? context}) async {
+  Future<QuestionThreadDto> _mockAsk(
+    String text, {
+    QuestionContext? context,
+  }) async {
     final now = DateTime.now();
     final thread = QuestionThreadDto(
       id: 'mock-question-${_threads.length + 1}',

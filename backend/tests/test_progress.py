@@ -1,7 +1,13 @@
 import pytest
 import pytest_asyncio
 from test_discovery import FakeDiscoveryAgent, FakeTTSProvider
-from test_talk import FakeTalkAgent, create_conversation, create_word, talk_client
+from test_talk import (
+    FakeTalkAgent,
+    create_conversation,
+    create_word,
+    post_turn,
+    talk_client,
+)
 
 
 @pytest_asyncio.fixture
@@ -33,7 +39,8 @@ async def test_progress_counts_words_and_conversations(progress_env) -> None:
     response = await http.get("/api/v1/progress", headers=headers)
     assert response.json()["conversations"] == 0
 
-    response = await http.post(
+    response = await post_turn(
+        http,
         f"/api/v1/conversations/{conversation_id}/messages",
         headers=headers,
         json={"client_message_id": "progress-1", "text": "I saw a tree."},

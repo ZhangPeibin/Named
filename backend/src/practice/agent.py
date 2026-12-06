@@ -6,20 +6,6 @@ from agents import AgentRuntime, AgentSpec, get_agent_runtime, register
 from agents.persona import companion_prompt
 from practice.schemas import PracticeReplyOut
 
-
-class PracticeAgent(Protocol):
-    async def respond(
-        self,
-        *,
-        word: str,
-        context: str | None,
-        native_language: str,
-        companion_context: str,
-        history: list[dict[str, str]],
-        user_text: str,
-    ) -> PracticeReplyOut: ...
-
-
 SYSTEM_PROMPT = companion_prompt("""
 The learner is practicing one saved English word by using it in a short
 conversation about their own life. The conversation lasts two learner turns.
@@ -106,33 +92,6 @@ def _practice_prompt(
     return "\n".join(lines)
 
 
-class PydanticAIPracticeAgent:
-    def __init__(self, runtime: AgentRuntime) -> None:
-        self._runtime = runtime
-
-    async def respond(
-        self,
-        *,
-        word: str,
-        context: str | None,
-        native_language: str,
-        companion_context: str,
-        history: list[dict[str, str]],
-        user_text: str,
-    ) -> PracticeReplyOut:
-        return await self._runtime.run(
-            SPEC,
-            _practice_prompt(
-                word=word,
-                context=context,
-                native_language=native_language,
-                companion_context=companion_context,
-                history=history,
-                user_text=user_text,
-            ),
-        )
-
-
 class PydanticAIPracticeStreamAgent:
     def __init__(self, runtime: AgentRuntime) -> None:
         self._runtime = runtime
@@ -169,11 +128,6 @@ class PydanticAIPracticeStreamAgent:
                 await emit(delta)
 
         return await self._runtime.stream_partial(SPEC, prompt, on_partial=on_partial)
-
-
-@lru_cache
-def get_practice_agent() -> PracticeAgent:
-    return PydanticAIPracticeAgent(get_agent_runtime())
 
 
 @lru_cache

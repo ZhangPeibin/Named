@@ -55,18 +55,6 @@ class TalkRepository {
     )).toDomain();
   }
 
-  Future<Turn> sendMessage({
-    required String conversationId,
-    required String text,
-    required String clientMessageId,
-  }) async {
-    return (await _api.sendMessage(
-      conversationId: conversationId,
-      text: text,
-      clientMessageId: clientMessageId,
-    )).toDomain();
-  }
-
   Stream<TalkStreamEvent> streamMessage({
     required String conversationId,
     required String text,

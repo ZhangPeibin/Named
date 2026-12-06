@@ -43,7 +43,10 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final api = MockQuestionApi();
-    final thread = await api.ask('Why do we say would here?');
+    QuestionThread? thread;
+    await for (final event in api.streamAsk('Why do we say would here?')) {
+      thread ??= event.thread?.toDomain();
+    }
 
     await pumpWithTranslations(
       tester,
@@ -51,7 +54,7 @@ void main() {
         overrides: [
           questionRepositoryProvider.overrideWithValue(QuestionRepository(api)),
         ],
-        child: MaterialApp(home: QuestionPage(threadId: thread.id)),
+        child: MaterialApp(home: QuestionPage(threadId: thread!.id)),
       ),
     );
     await tester.pumpAndSettle();

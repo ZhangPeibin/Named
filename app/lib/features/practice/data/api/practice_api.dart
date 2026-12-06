@@ -12,12 +12,6 @@ abstract class PracticeApi {
 
   Future<PracticeCompleteDto> complete(String wordId);
 
-  Future<PracticeReplyDto> reply({
-    required String wordId,
-    required String text,
-    required List<PracticeTurn> history,
-  });
-
   Stream<PracticeStreamEventDto> streamReply({
     required String wordId,
     required String text,
@@ -139,37 +133,6 @@ class RemotePracticeApi implements PracticeApi {
       );
     }
   }
-
-  @override
-  Future<PracticeReplyDto> reply({
-    required String wordId,
-    required String text,
-    required List<PracticeTurn> history,
-  }) async {
-    try {
-      final response = await _dio.post<Map<String, dynamic>>(
-        '/api/v1/practice/$wordId/reply',
-        data: {
-          'text': text,
-          'history': history.map((turn) => turn.toJson()).toList(),
-        },
-      );
-      final data = response.data;
-      if (data == null) {
-        throw const ApiException(
-          type: ApiExceptionType.badResponse,
-          message: 'Practice reply response was empty',
-        );
-      }
-      return PracticeReplyDto.fromJson(data);
-    } on DioException catch (error) {
-      final apiException = error.error;
-      if (apiException is ApiException) {
-        throw apiException;
-      }
-      throw ApiException.fromDioException(error);
-    }
-  }
 }
 
 class MockPracticeApi implements PracticeApi {
@@ -216,7 +179,7 @@ class MockPracticeApi implements PracticeApi {
     required String text,
     required List<PracticeTurn> history,
   }) async* {
-    final reply = await this.reply(
+    final reply = await _mockReply(
       wordId: wordId,
       text: text,
       history: history,
@@ -225,8 +188,7 @@ class MockPracticeApi implements PracticeApi {
     yield const PracticeStreamEventDto(type: 'done');
   }
 
-  @override
-  Future<PracticeReplyDto> reply({
+  Future<PracticeReplyDto> _mockReply({
     required String wordId,
     required String text,
     required List<PracticeTurn> history,
